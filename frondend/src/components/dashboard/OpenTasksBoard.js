@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 
 export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTask, onAddTask, onDeleteTask }) {
   const [activeFilter, setActiveFilter] = useState('all');
@@ -9,6 +9,8 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
+
+  const taskListRef = useRef(null);
 
   const filteredTasks = tasks.filter(task => {
     if (activeFilter === 'all') return true;
@@ -62,7 +64,7 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
         {/* Minimalist Filter Bar */}
         <div className="d-flex align-items-center gap-1">
           {[
-            { id: 'all', label: 'ALL' },
+            { id: 'all', label: `ALL (${tasks.length})` },
             { id: 'critical', label: 'CRITICAL' },
             { id: 'it', label: 'IT ASSETS' },
             { id: 'olx', label: 'OLX' },
@@ -83,7 +85,7 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
       </div>
 
       {/* Body */}
-      <div className="kd-panel-body d-flex flex-column flex-grow-1">
+      <div className="kd-panel-body d-flex flex-column flex-grow-1" style={{ minHeight: 0 }}>
         {/* Quick Add Form */}
         <form onSubmit={handleCreate} className="mb-3">
           <div className="input-group">
@@ -131,20 +133,25 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
 
         {/* Task List Scroll Container */}
         <div 
+          ref={taskListRef}
           className="kd-task-list-scroll flex-grow-1"
           style={{ 
-            maxHeight: '380px', 
+            height: '350px',
+            maxHeight: '350px', 
             overflowY: 'auto', 
             overflowX: 'hidden',
-            overscrollBehavior: 'contain',
+            overscrollBehavior: 'auto',
             WebkitOverflowScrolling: 'touch',
-            paddingRight: '6px'
+            paddingRight: '8px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px'
           }}
         >
           {loading ? (
             <div className="d-flex flex-column gap-2 py-2">
               {Array.from({ length: 4 }).map((_, idx) => (
-                <div key={idx} className="kd-task-row d-flex align-items-center justify-content-between p-2">
+                <div key={idx} className="kd-task-row flex-shrink-0 d-flex align-items-center justify-content-between p-2 m-0">
                   <div className="d-flex align-items-center gap-3 w-75">
                     <div className="kd-skeleton-bar rounded flex-shrink-0" style={{ width: '18px', height: '18px' }}></div>
                     <div className="w-100">
@@ -169,8 +176,8 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
             filteredTasks.map((t) => (
               <div 
                 key={t.id} 
-                className="kd-task-row"
-                style={{ opacity: t.completed ? 0.45 : 1 }}
+                className="kd-task-row flex-shrink-0 m-0"
+                style={{ opacity: t.completed ? 0.45 : 1, minHeight: '52px' }}
               >
                 <div className="d-flex align-items-center gap-2 overflow-hidden flex-grow-1" style={{ minWidth: 0 }}>
                   <div
@@ -185,15 +192,23 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
 
                   <div className="overflow-hidden flex-grow-1" style={{ minWidth: 0 }}>
                     <div 
-                      className={`text-white small fw-medium text-truncate ${t.completed ? 'text-decoration-line-through text-secondary' : ''}`}
+                      className={`text-white small fw-medium ${t.completed ? 'text-decoration-line-through text-secondary' : ''}`}
                       title={t.title}
+                      style={{
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                        wordBreak: 'break-word',
+                        lineHeight: '1.25'
+                      }}
                     >
                       {t.title}
                     </div>
-                    <div className="d-flex align-items-center gap-2 kd-mono text-secondary" style={{ fontSize: '0.68rem' }}>
-                      <span className="text-white text-truncate">{t.category}</span>
+                    <div className="d-flex align-items-center gap-2 kd-mono text-secondary mt-1" style={{ fontSize: '0.68rem', flexWrap: 'wrap' }}>
+                      <span className="text-white">{t.category}</span>
                       <span>/</span>
-                      <span className="text-truncate">DUE: {t.due}</span>
+                      <span>DUE: {t.due}</span>
                     </div>
                   </div>
                 </div>
@@ -213,12 +228,34 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
           )}
         </div>
 
-        {/* Scroll footer hint when there are many items */}
+        {/* Scroll footer hint when there are items */}
         {filteredTasks.length > 4 && (
-          <div className="text-center pt-2 border-top border-secondary border-opacity-10 mt-1">
-            <span className="kd-mono text-secondary" style={{ fontSize: '0.66rem' }}>
-              Showing {filteredTasks.length} action items • Scroll to review full list
+          <div className="d-flex align-items-center justify-content-between pt-2 border-top border-secondary border-opacity-10 mt-2 px-1">
+            <span className="kd-mono text-secondary" style={{ fontSize: '0.68rem' }}>
+              <i className="bi bi-list-task me-1 text-emerald"></i>
+              Showing {filteredTasks.length} action items
             </span>
+            <div className="d-flex align-items-center gap-2">
+              <button
+                type="button"
+                className="btn btn-sm btn-link text-secondary p-0 kd-mono text-decoration-none"
+                style={{ fontSize: '0.66rem' }}
+                onClick={() => taskListRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                title="Scroll to Top"
+              >
+                <i className="bi bi-arrow-up-circle me-1"></i>TOP
+              </button>
+              <span className="text-secondary opacity-25">|</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-link text-secondary p-0 kd-mono text-decoration-none"
+                style={{ fontSize: '0.66rem' }}
+                onClick={() => taskListRef.current?.scrollTo({ top: taskListRef.current.scrollHeight, behavior: 'smooth' })}
+                title="Scroll to Bottom"
+              >
+                <i className="bi bi-arrow-down-circle me-1"></i>BOTTOM
+              </button>
+            </div>
           </div>
         )}
       </div>

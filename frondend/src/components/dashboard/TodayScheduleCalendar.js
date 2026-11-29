@@ -254,7 +254,7 @@ export default function TodayScheduleCalendar() {
   };
 
   return (
-    <div className="kd-panel h-100 d-flex flex-column justify-content-between">
+    <div className="kd-panel d-flex flex-column justify-content-between">
       {/* Header */}
       <div className="kd-panel-header d-flex flex-wrap align-items-center justify-content-between pb-2 mb-2 border-bottom border-secondary-subtle gap-2">
         <div>
@@ -611,7 +611,7 @@ export default function TodayScheduleCalendar() {
             maxHeight: '260px', 
             overflowY: 'auto', 
             overflowX: 'hidden', 
-            overscrollBehavior: 'contain',
+            overscrollBehavior: 'auto',
             WebkitOverflowScrolling: 'touch',
             paddingRight: '6px'
           }}
