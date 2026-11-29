@@ -5,6 +5,10 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState('HIGH');
   const [newTaskCategory, setNewTaskCategory] = useState('IT ASSETS');
+  const [newTaskDate, setNewTaskDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
 
   const filteredTasks = tasks.filter(task => {
     if (activeFilter === 'all') return true;
@@ -19,12 +23,13 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
     e.preventDefault();
     if (!newTaskTitle.trim()) return;
     const dueTime = new Date(Date.now() + 2 * 3600 * 1000).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const formattedDue = newTaskDate ? `${newTaskDate} ${dueTime}` : `TODAY ${dueTime}`;
     onAddTask({
       id: Date.now(),
       title: newTaskTitle,
       priority: newTaskPriority,
       category: newTaskCategory,
-      due: `TODAY ${dueTime}`,
+      due: formattedDue,
       completed: false
     });
     setNewTaskTitle('');
@@ -110,6 +115,14 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
               <option value="OLX SALES">OLX SALES</option>
               <option value="OPERATIONS">OPERATIONS</option>
             </select>
+            <input
+              type="date"
+              className="form-control bg-black border-secondary text-white kd-mono d-none d-md-block"
+              style={{ maxWidth: '135px', fontSize: '0.75rem' }}
+              value={newTaskDate}
+              onChange={(e) => setNewTaskDate(e.target.value)}
+              title="Target Due Date"
+            />
             <button type="submit" className="kd-btn-solid">
               <i className="bi bi-plus-lg"></i>
             </button>
