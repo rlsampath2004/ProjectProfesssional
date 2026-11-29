@@ -3,6 +3,7 @@
 
 const NAV_STORAGE_KEY = 'kd_navigation_work_timer';
 const LEGACY_EMP_STORAGE_KEY = 'kd_employee_work_timers';
+const HISTORY_STORAGE_KEY = 'kd_work_timer_history';
 
 // Clean up any legacy employee timer records from localStorage on initial script evaluation
 try {
@@ -22,6 +23,46 @@ export const getTodayDateKey = () => {
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+};
+
+/**
+ * Automatically check and reset timer when local calendar date has rolled over.
+ * Archives yesterday's worked seconds to kd_work_timer_history before resetting.
+ * Returns true if a daily reset occurred, false otherwise.
+ */
+export const checkAndApplyDailyReset = () => {
+  const today = getTodayDateKey();
+  try {
+    const raw = localStorage.getItem(NAV_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.date && parsed.date !== today) {
+      // Archive previous day's completed worked seconds to history
+      try {
+        const historyRaw = localStorage.getItem(HISTORY_STORAGE_KEY) || '{}';
+        const history = JSON.parse(historyRaw);
+        history[parsed.date] = Math.max(0, Number(parsed.accumulatedSeconds) || 0);
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
+      } catch (e) {}
+
+      const reset = {
+        date: today,
+        isActive: false,
+        accumulatedSeconds: 0,
+        lastStartTime: null
+      };
+      saveNavTimer(reset);
+      try {
+        if (typeof window !== 'undefined' && window.dispatchEvent) {
+          window.dispatchEvent(new CustomEvent('kd_nav_timer_updated', { detail: reset }));
+        }
+      } catch (e) {}
+      return true;
+    }
+  } catch (e) {
+    console.warn('[workTimerService] Daily reset check notice:', e);
+  }
+  return false;
 };
 
 /**
@@ -66,16 +107,15 @@ export const loadNavTimer = () => {
     }
 
     const parsed = JSON.parse(raw);
-    // Rollover on new day: reset count and ensure stopped
+    // Rollover on new day: archive and reset count
     if (parsed.date !== today) {
-      const reset = {
+      checkAndApplyDailyReset();
+      return {
         date: today,
         isActive: false,
         accumulatedSeconds: 0,
         lastStartTime: null
       };
-      saveNavTimer(reset);
-      return reset;
     }
 
     // Defensive check: if marked active but missing lastStartTime, normalize to inactive
@@ -113,10 +153,15 @@ export const saveNavTimer = (timer) => {
 };
 
 /**
- * Get current total worked seconds for the navigation timer including any running active session
+ * Get current total worked seconds for the navigation timer including any running active session.
+ * Guarantees that if the date has rolled over, 0 is returned and daily reset is applied.
  */
 export const getNavTimerSeconds = (timerData = null, nowTimestamp = Date.now()) => {
+  checkAndApplyDailyReset();
   const current = timerData || loadNavTimer();
+  if (current && current.date && current.date !== getTodayDateKey()) {
+    return 0;
+  }
   let total = current.accumulatedSeconds || 0;
   if (current.isActive && current.lastStartTime) {
     const elapsedSinceStart = Math.max(0, Math.floor((nowTimestamp - current.lastStartTime) / 1000));
@@ -132,6 +177,7 @@ export const getNavTimerSeconds = (timerData = null, nowTimestamp = Date.now()) 
  * Dispatches 'kd_nav_timer_updated' event to synchronize all listeners.
  */
 export const toggleNavTimer = () => {
+  checkAndApplyDailyReset();
   const current = loadNavTimer();
   const now = Date.now();
   const today = getTodayDateKey();
@@ -193,6 +239,7 @@ export const getEmployeeTimer = () => ({ isActive: false, todayWorkedSeconds: 0 
 
 const workTimerService = {
   getTodayDateKey,
+  checkAndApplyDailyReset,
   formatDuration,
   loadNavTimer,
   saveNavTimer,

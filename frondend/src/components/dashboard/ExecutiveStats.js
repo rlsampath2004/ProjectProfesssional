@@ -8,10 +8,19 @@ export default function ExecutiveStats({
   pendingAlertsCount = 0,
   onNavigateTab
 }) {
-  const match = (hoursLogged || '').match(/(\d+)h\s*(\d+)m/);
-  const totalMinutes = match ? (parseInt(match[1], 10) * 60 + parseInt(match[2], 10)) : 0;
+  let totalMinutes = 0;
+  if (hoursLogged) {
+    const clockMatch = hoursLogged.match(/^(\d+):(\d+)(?::(\d+))?$/);
+    const hmMatch = hoursLogged.match(/(\d+)h\s*(\d+)m/);
+    if (clockMatch) {
+      totalMinutes = parseInt(clockMatch[1], 10) * 60 + parseInt(clockMatch[2], 10);
+    } else if (hmMatch) {
+      totalMinutes = parseInt(hmMatch[1], 10) * 60 + parseInt(hmMatch[2], 10);
+    }
+  }
   const hoursPercent = Math.min(100, Math.round((totalMinutes / (8 * 60)) * 100));
   const completionPercentage = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+  const hasHoursLogged = totalMinutes > 0;
 
   return (
     <div className="row g-3 mb-4">
@@ -20,9 +29,15 @@ export default function ExecutiveStats({
         <div className="kd-metric-tile kd-hover-blue">
           <div className="d-flex align-items-center justify-content-between mb-2">
             <span className="kd-metric-label">HOURS LOGGED TODAY</span>
-            <span className="kd-tag kd-tag-emerald">
-              <span style={{ width: 5, height: 5, borderRadius: '50%', background: '#10b981', display: 'inline-block' }} />
-              ACTIVE
+            <span className={`kd-tag ${hasHoursLogged ? 'kd-tag-emerald' : 'kd-tag-neutral'}`}>
+              <span style={{ 
+                width: 5, 
+                height: 5, 
+                borderRadius: '50%', 
+                background: hasHoursLogged ? '#10b981' : '#71717a', 
+                display: 'inline-block' 
+              }} />
+              {hasHoursLogged ? 'LOGGED' : 'STANDBY'}
             </span>
           </div>
 
@@ -39,8 +54,8 @@ export default function ExecutiveStats({
           </div>
 
           <div className="d-flex align-items-center justify-content-between kd-mono text-secondary" style={{ fontSize: '0.72rem' }}>
-            <span>PUNCH: 09:15 AM</span>
-            <span className="text-white">{hoursPercent}% OF TARGET</span>
+            <span>DAILY TARGET</span>
+            <span style={{ color: 'var(--kd-text-1)' }}>{hoursPercent}% OF TARGET</span>
           </div>
         </div>
       </div>

@@ -17,17 +17,40 @@ export default function Navbar({
   const [navTimer, setNavTimer] = useState(() => workTimerService.loadNavTimer());
   const [timerSeconds, setTimerSeconds] = useState(() => getNavTimerSeconds());
 
-  // Clock tick & running timer tick
+  // Clock tick & running timer tick & midnight daily rollover
   useEffect(() => {
     const timer = setInterval(() => {
       setCurrentTime(new Date());
-      // Tick the active timer every second only if running
+      // Check if day changed & tick
+      const wasReset = workTimerService.checkAndApplyDailyReset();
       const current = workTimerService.loadNavTimer();
-      if (current.isActive) {
+      if (wasReset) {
+        setNavTimer(current);
+        setTimerSeconds(0);
+      } else if (current.isActive) {
         setTimerSeconds(getNavTimerSeconds(current));
       }
     }, 1000);
-    return () => clearInterval(timer);
+
+    const handleFocus = () => {
+      const wasReset = workTimerService.checkAndApplyDailyReset();
+      const current = workTimerService.loadNavTimer();
+      if (wasReset) {
+        setNavTimer(current);
+        setTimerSeconds(0);
+      } else {
+        setNavTimer(current);
+        setTimerSeconds(getNavTimerSeconds(current));
+      }
+    };
+    document.addEventListener('visibilitychange', handleFocus);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleFocus);
+      window.removeEventListener('focus', handleFocus);
+    };
   }, []);
 
   // Sync across any custom events
@@ -137,7 +160,7 @@ export default function Navbar({
           title={navTimer.isActive ? "Live Work Shift Running" : "Total Work Shift Logged Today (Standby / Paused)"}
         >
           <span className="text-secondary">HOURS:</span>
-          <span className={`fw-bold ${navTimer.isActive ? 'text-success' : 'text-white'}`}>
+          <span className="fw-bold" style={{ color: navTimer.isActive ? '#10b981' : 'var(--kd-text-1)' }}>
             {hoursLogged || formatDuration(timerSeconds, 'clock')}
           </span>
         </div>

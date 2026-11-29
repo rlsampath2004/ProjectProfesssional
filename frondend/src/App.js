@@ -58,8 +58,9 @@ function App() {
     localStorage.removeItem('kd_is_locked');
   };
 
-  // Live hours logged strictly driven by Navigation Work Timer (Zero default auto-activation)
+  // Live hours logged strictly driven by Navigation Work Timer (Zero default auto-activation, automatic daily reset)
   const [hoursLogged, setHoursLogged] = useState(() => {
+    workTimerService.checkAndApplyDailyReset();
     const sec = workTimerService.getNavTimerSeconds();
     return workTimerService.formatDuration(sec, 'clock');
   });
@@ -75,16 +76,29 @@ function App() {
     };
     window.addEventListener('kd_nav_timer_updated', handleTimerUpdate);
 
-    // Tick every 1 second when active shift timer is running
+    // Continuous tick: handles active second increments AND automatic midnight rollover
     const interval = setInterval(() => {
+      const wasReset = workTimerService.checkAndApplyDailyReset();
       const navTimer = workTimerService.loadNavTimer();
-      if (navTimer.isActive) {
+      if (wasReset || navTimer.isActive) {
         syncHours();
       }
     }, 1000);
 
+    // Instant rollover check on tab visibility or window focus (e.g. laptop wake from sleep)
+    const handleVisibilityOrFocus = () => {
+      const wasReset = workTimerService.checkAndApplyDailyReset();
+      if (wasReset) {
+        syncHours();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
     return () => {
       window.removeEventListener('kd_nav_timer_updated', handleTimerUpdate);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
       clearInterval(interval);
     };
   }, []);

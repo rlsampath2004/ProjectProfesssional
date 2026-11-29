@@ -1,5 +1,6 @@
 import workTimerService, {
   getTodayDateKey,
+  checkAndApplyDailyReset,
   formatDuration,
   loadNavTimer,
   saveNavTimer,
@@ -115,5 +116,40 @@ describe('workTimerService - Navigation Work Timer', () => {
     expect(loaded.date).toBe(getTodayDateKey());
     expect(loaded.isActive).toBe(false);
     expect(loaded.accumulatedSeconds).toBe(0);
+  });
+
+  test('checkAndApplyDailyReset archives yesterday data and resets to 0 seconds', () => {
+    saveNavTimer({
+      date: '2026-11-28',
+      isActive: false,
+      accumulatedSeconds: 14400, // 4 hours
+      lastStartTime: null
+    });
+
+    const wasReset = checkAndApplyDailyReset();
+    expect(wasReset).toBe(true);
+
+    const loaded = loadNavTimer();
+    expect(loaded.date).toBe(getTodayDateKey());
+    expect(loaded.accumulatedSeconds).toBe(0);
+    expect(loaded.isActive).toBe(false);
+
+    // Verify history archived
+    const history = JSON.parse(localStorage.getItem('kd_work_timer_history') || '{}');
+    expect(history['2026-11-28']).toBe(14400);
+
+    // Second check returns false as it is already today
+    expect(checkAndApplyDailyReset()).toBe(false);
+  });
+
+  test('getNavTimerSeconds automatically detects day rollover and returns 0', () => {
+    saveNavTimer({
+      date: '2026-11-01',
+      isActive: false,
+      accumulatedSeconds: 7200,
+      lastStartTime: null
+    });
+
+    expect(getNavTimerSeconds()).toBe(0);
   });
 });
