@@ -136,6 +136,17 @@ select option {
   background: #71717a;
 }
 
+/* Calendar Grid & Week Strip Tiles */
+.kd-calendar-day-tile {
+  user-select: none;
+}
+.kd-calendar-day-tile:hover {
+  filter: brightness(1.2);
+}
+[data-theme="light"] .kd-calendar-day-tile:hover {
+  filter: brightness(0.92);
+}
+
 /* ==========================================================================
    TOP EXECUTIVE NAVBAR (FIXED AT THE TOP)
    ========================================================================== */

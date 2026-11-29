@@ -336,7 +336,7 @@ export default function TodayScheduleCalendar() {
             <i className="bi bi-chevron-left"></i>
           </button>
 
-          <div className="kd-mono fw-bold text-white small d-flex align-items-center gap-2">
+          <div className="kd-mono fw-bold small d-flex align-items-center gap-2" style={{ color: 'var(--kd-text-1)' }}>
             <i className="bi bi-calendar3 text-emerald" style={{ color: '#10b981' }}></i>
             <span>{viewedMonthHeaderStr}</span>
           </div>
@@ -376,7 +376,7 @@ export default function TodayScheduleCalendar() {
                   <div key={idx} className="col" style={{ flex: '0 0 14.285%', maxWidth: '14.285%' }}>
                     <div
                       onClick={() => handleSelectDay(item.dateKey)}
-                      className="py-1 px-0 rounded-2 position-relative d-flex flex-column align-items-center justify-content-center"
+                      className="py-1 px-0 rounded-2 position-relative d-flex flex-column align-items-center justify-content-center kd-calendar-day-tile"
                       style={{
                         cursor: 'pointer',
                         minHeight: '38px',
@@ -385,7 +385,7 @@ export default function TodayScheduleCalendar() {
                           : (isToday ? 'rgba(16, 185, 129, 0.15)' : (item.isCurrentMonth ? 'var(--kd-surface-2)' : 'transparent')),
                         color: isSelected 
                           ? '#000000' 
-                          : (item.isCurrentMonth ? '#ffffff' : '#52525b'),
+                          : (isToday ? '#10b981' : (item.isCurrentMonth ? 'var(--kd-text-1)' : 'var(--kd-text-3)')),
                         fontWeight: isSelected || isToday ? '700' : '500',
                         fontSize: '0.78rem',
                         fontFamily: 'JetBrains Mono, monospace',
@@ -440,7 +440,7 @@ export default function TodayScheduleCalendar() {
                     </div>
                     <div
                       onClick={() => handleSelectDay(item.dateKey)}
-                      className="py-1 rounded-2 position-relative"
+                      className="py-1 rounded-2 position-relative kd-calendar-day-tile"
                       style={{
                         cursor: 'pointer',
                         background: isSelected 
@@ -448,7 +448,7 @@ export default function TodayScheduleCalendar() {
                           : (item.isToday ? 'rgba(16, 185, 129, 0.15)' : 'transparent'),
                         color: isSelected 
                           ? '#000000' 
-                          : (item.isToday ? '#10b981' : '#ffffff'),
+                          : (item.isToday ? '#10b981' : 'var(--kd-text-1)'),
                         fontWeight: isSelected || item.isToday ? '700' : '500',
                         fontSize: '0.8rem',
                         fontFamily: 'JetBrains Mono, monospace',
@@ -486,7 +486,7 @@ export default function TodayScheduleCalendar() {
         {showAddForm && (
           <form onSubmit={handleScheduleTask} className="p-3 mb-2 rounded-2" style={{ background: 'var(--kd-surface-2)', border: '1px solid var(--kd-border)' }}>
             <div className="d-flex align-items-center justify-content-between mb-2">
-              <span className="kd-mono text-white fw-bold small">
+              <span className="kd-mono fw-bold small" style={{ color: 'var(--kd-text-1)' }}>
                 <i className="bi bi-clock-history me-1 text-emerald" style={{ color: '#10b981' }}></i>
                 SCHEDULE TASK ON PARTICULAR DATE
               </span>
@@ -673,7 +673,7 @@ export default function TodayScheduleCalendar() {
                     className={`d-flex align-items-center justify-content-between p-2 rounded-2 ${item.done ? 'opacity-40 text-decoration-line-through' : ''}`}
                     style={{ background: 'var(--kd-surface-2)', border: '1px solid var(--kd-border)' }}
                   >
-                    <span className="small text-white fw-medium">{item.title}</span>
+                    <span className="small fw-medium" style={{ color: 'var(--kd-text-1)' }}>{item.title}</span>
                     <button
                       type="button"
                       className="btn btn-sm p-0 ms-2 text-secondary hover-text-white"
