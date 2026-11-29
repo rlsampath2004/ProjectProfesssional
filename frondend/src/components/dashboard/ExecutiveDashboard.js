@@ -39,13 +39,39 @@ export default function ExecutiveDashboard({ onNavigateTab, onQuickLock, overvie
   }, [initialOverview]);
 
   const toggleTask = async (id) => {
-    setTasks(tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
-    await dashboardService.toggleTask(id);
+    const nowIso = new Date().toISOString();
+    // Optimistic toggle with live timestamp
+    setTasks(prev => prev.map(t => {
+      if (t.id === id) {
+        const nextCompleted = !t.completed;
+        return {
+          ...t,
+          completed: nextCompleted,
+          completedAt: nextCompleted ? (t.completedAt || nowIso) : null
+        };
+      }
+      return t;
+    }));
+
+    try {
+      const updated = await dashboardService.toggleTask(id);
+      if (updated && updated.id) {
+        setTasks(prev => prev.map(t => t.id === id ? { ...t, ...updated } : t));
+      }
+    } catch (err) {
+      console.warn('[Dashboard] Task toggle error:', err);
+    }
   };
 
   const addTask = async (newTask) => {
-    const created = await dashboardService.createTask(newTask);
-    setTasks([created, ...tasks]);
+    try {
+      const created = await dashboardService.createTask(newTask);
+      if (created && created.id) {
+        setTasks(prev => [created, ...prev]);
+      }
+    } catch (err) {
+      console.warn('[Dashboard] Add task error:', err);
+    }
   };
 
   const deleteTask = async (id) => {

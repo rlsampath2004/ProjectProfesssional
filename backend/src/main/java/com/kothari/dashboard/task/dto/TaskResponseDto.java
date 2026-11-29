@@ -1,5 +1,6 @@
 package com.kothari.dashboard.task.dto;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.kothari.dashboard.task.entity.TaskPriority;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -21,7 +22,11 @@ public class TaskResponseDto {
     private String category;
     private String due;
     private boolean completed;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime completedAt;
+
+    @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss")
     private LocalDateTime createdAt;
 }
 

@@ -376,9 +376,9 @@ public class DataInitializer implements CommandLineRunner {
                 .title("Approve allocation of Dell 24\" Monitors to Billing Desk")
                 .priority(TaskPriority.NORMAL)
                 .category("IT ASSETS")
-                .due("TODAY 19:00")
+                .due("COMPLETED WEDNESDAY")
                 .completed(true)
-                .completedAt(LocalDateTime.now().minusHours(2))
+                .completedAt(LocalDateTime.now().minusDays(4).withHour(14).withMinute(30))
                 .build();
 
         TaskItem t4 = TaskItem.builder()
@@ -386,9 +386,9 @@ public class DataInitializer implements CommandLineRunner {
                 .title("Review weekly hours report and overtime entries")
                 .priority(TaskPriority.NORMAL)
                 .category("OPERATIONS")
-                .due("TOMORROW 10:00")
+                .due("COMPLETED FRIDAY")
                 .completed(true)
-                .completedAt(LocalDateTime.now().minusHours(1))
+                .completedAt(LocalDateTime.now().minusDays(2).withHour(16).withMinute(45))
                 .build();
 
         TaskItem t5 = TaskItem.builder()
@@ -396,9 +396,9 @@ public class DataInitializer implements CommandLineRunner {
                 .title("Import latest vendor hardware invoices via Excel")
                 .priority(TaskPriority.HIGH)
                 .category("OPERATIONS")
-                .due("TOMORROW 14:00")
+                .due("TODAY 14:00")
                 .completed(true)
-                .completedAt(LocalDateTime.now().minusMinutes(30))
+                .completedAt(LocalDateTime.now().minusMinutes(45))
                 .build();
 
         taskRepository.save(t1);

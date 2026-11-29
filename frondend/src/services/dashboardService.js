@@ -24,7 +24,8 @@ export const dashboardService = {
         category: t.category,
         due: t.due,
         completed: t.completed,
-        completedAt: t.completedAt
+        completedAt: t.completedAt,
+        createdAt: t.createdAt
       }));
     }
     return [];
@@ -35,12 +36,14 @@ export const dashboardService = {
     const response = await api.post('/api/tasks', taskData);
     const t = response.data?.data;
     return {
-      id: t.id,
-      title: t.title,
-      priority: t.priority,
-      category: t.category,
-      due: t.due,
-      completed: t.completed,
+      id: t?.id,
+      title: t?.title,
+      priority: t?.priority,
+      category: t?.category,
+      due: t?.due,
+      completed: t?.completed,
+      completedAt: t?.completedAt,
+      createdAt: t?.createdAt
     };
   },
 
@@ -48,7 +51,16 @@ export const dashboardService = {
   async toggleTask(id) {
     const response = await api.patch(`/api/tasks/${id}/toggle`);
     const t = response.data?.data;
-    return t?.completed;
+    return {
+      id: t?.id,
+      title: t?.title,
+      priority: t?.priority,
+      category: t?.category,
+      due: t?.due,
+      completed: t?.completed,
+      completedAt: t?.completedAt,
+      createdAt: t?.createdAt
+    };
   },
 
   // Delete task in backend database
