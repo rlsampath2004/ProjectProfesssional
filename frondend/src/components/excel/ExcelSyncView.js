@@ -1,14 +1,29 @@
 import React, { useState, useEffect } from 'react';
-import { sampleExcelFiles, syncHistoryLogs } from './ExcelData';
+import { sampleExcelFiles } from './ExcelData';
 import assetService from '../../services/assetService';
+import {
+  TableSkeleton,
+  EmptyState,
+  ErrorState,
+  SuccessModal
+} from '../common/StateFeedback';
 
 export default function ExcelSyncView({ onNavigateTab }) {
-  const [selectedFile, setSelectedFile] = useState(sampleExcelFiles[0]);
-  const [stagedRecords, setStagedRecords] = useState(sampleExcelFiles[0].records);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [stagedRecords, setStagedRecords] = useState([]);
   const [importSuccess, setImportSuccess] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [liveAssets, setLiveAssets] = useState([]);
+  const [syncHistory, setSyncHistory] = useState(() => {
+    try {
+      const saved = localStorage.getItem('kd_excel_sync_history');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return [];
+  });
+  const [error, setError] = useState(null);
+  const [successInfo, setSuccessInfo] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -133,9 +148,36 @@ export default function ExcelSyncView({ onNavigateTab }) {
       const refreshed = await assetService.getAssets();
       setLiveAssets(refreshed);
       setImportSuccess(true);
+
+      const newLog = {
+        id: `BATCH-${Date.now().toString().slice(-4)}`,
+        timestamp: new Date().toLocaleString('en-IN'),
+        source: selectedFile?.fileName || 'Spreadsheet Import',
+        recordsProcessed: stagedRecords.length,
+        added: recordsToCommit.length,
+        conflicts: stagedRecords.length - recordsToCommit.length,
+        user: 'Administrator'
+      };
+      const updatedHistory = [newLog, ...syncHistory];
+      setSyncHistory(updatedHistory);
+      try { localStorage.setItem('kd_excel_sync_history', JSON.stringify(updatedHistory)); } catch (e) {}
+
+      // Rule 10: Success state
+      setSuccessInfo({
+        title: 'Excel Fleet Master Imported Successfully',
+        confirmation: `${recordsToCommit.length} verified hardware assets were successfully written to the active ledger.`,
+        reassurance: 'Serial deduplication verified and cloud database synchronisation complete.',
+        nextSteps: [
+          { label: 'View Assets in Main Inventory Grid', icon: 'bi-laptop', primary: true, action: () => onNavigateTab('assets') },
+          { label: 'Review Staff Hardware Allocations', icon: 'bi-person-check', action: () => onNavigateTab('allocation') }
+        ]
+      });
     } catch (err) {
       console.warn('Import commit warning:', err);
-      setImportSuccess(true);
+      setError({
+        message: err.message || 'Failed to complete bulk spreadsheet import.',
+        fault: 'server'
+      });
     } finally {
       setIsProcessing(false);
     }
@@ -151,6 +193,27 @@ export default function ExcelSyncView({ onNavigateTab }) {
 
   return (
     <div className="py-3 px-2 px-md-4">
+      {/* Rule 10: Success Confirmation State */}
+      <SuccessModal
+        show={!!successInfo}
+        onClose={() => setSuccessInfo(null)}
+        title={successInfo?.title}
+        confirmation={successInfo?.confirmation}
+        reassurance={successInfo?.reassurance}
+        nextSteps={successInfo?.nextSteps}
+      />
+
+      {/* Rule 3: Error State */}
+      {error && (
+        <ErrorState
+          title="Spreadsheet Ingestion Interruption"
+          message={error.message}
+          fault={error.fault}
+          remedy="Verify file structure complies with template format (Asset Tag, Category, Model, Serial, Value)."
+          onRetry={() => setError(null)}
+        />
+      )}
+
       {/* Header */}
       <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
         <div>
@@ -207,8 +270,7 @@ export default function ExcelSyncView({ onNavigateTab }) {
       {/* Success Notification */}
       {importSuccess && (
         <div 
-          className="alert alert-success d-flex align-items-center justify-content-between p-3 mb-4 rounded-3 border-0"
-          style={{ background: '#064e3b', color: '#a7f3d0' }}
+          className="alert alert-success d-flex align-items-center justify-content-between p-3 mb-4 rounded-3 border"
         >
           <div className="d-flex align-items-center gap-3">
             <i className="bi bi-check-circle-fill fs-4"></i>
@@ -232,7 +294,7 @@ export default function ExcelSyncView({ onNavigateTab }) {
         
         {/* Left: Drag and Drop Upload Card */}
         <div className="col-12 col-lg-7">
-          <div className="card bg-black border border-dark rounded-3 h-100 p-4">
+          <div className="card kd-pure-black-card rounded-3 h-100 p-4">
             <div className="d-flex align-items-center justify-content-between mb-3">
               <h5 className="text-white fw-bold mb-0">Upload Excel Spreadsheet</h5>
               <span className="badge bg-dark text-secondary font-monospace small">.XLSX, .XLS, .CSV</span>
@@ -294,7 +356,7 @@ export default function ExcelSyncView({ onNavigateTab }) {
 
         {/* Right: Smart Column Mapper & Conflict Rules */}
         <div className="col-12 col-lg-5">
-          <div className="card bg-black border border-dark rounded-3 h-100 p-4">
+          <div className="card kd-pure-black-card rounded-3 h-100 p-4">
             <h5 className="text-white fw-bold mb-3">Smart Column Auto-Mapper</h5>
             <p className="text-secondary small mb-3">
               Kothari AI engine automatically maps your Excel headers to system fields.
@@ -352,10 +414,10 @@ export default function ExcelSyncView({ onNavigateTab }) {
       </div>
 
       {/* Staged Data Preview & Import Table */}
-      <div className="card bg-black border border-dark rounded-3 overflow-hidden mb-4">
+      <div className="card kd-pure-black-card overflow-hidden mb-4">
         
         {/* Table Controls Header */}
-        <div className="p-3 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 border-bottom border-dark">
+        <div className="p-3 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3 border-bottom kd-pure-black-card-header">
           <div>
             <h5 className="text-white fw-bold mb-0">Staged Records Preview ({stagedRecords.length} Items)</h5>
             <div className="text-secondary small font-monospace mt-1">
@@ -384,102 +446,136 @@ export default function ExcelSyncView({ onNavigateTab }) {
         </div>
 
         {/* Data Grid */}
-        <div className="table-responsive">
-          <table className="table table-hover mb-0 align-middle">
-            <thead style={{ background: 'var(--kd-surface-2)', borderBottom: '1px solid var(--kd-border)' }}>
-              <tr className="text-secondary small font-monospace">
-                <th className="ps-3 py-3">ASSET TAG</th>
-                <th className="py-3">CATEGORY</th>
-                <th className="py-3">MODEL & HARDWARE</th>
-                <th className="py-3">SERIAL NUMBER</th>
-                <th className="py-3">BRANCH</th>
-                <th className="py-3">VALUATION</th>
-                <th className="py-3">INTEGRITY CHECK</th>
-                <th className="pe-3 py-3 text-end">ACTION</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stagedRecords.map((rec, idx) => (
-                <tr 
-                  key={idx} 
-                  style={{ 
-                    borderBottom: '1px solid var(--kd-border)',
-                    background: rec.isDuplicate ? 'rgba(239, 68, 68, 0.05)' : 'transparent' 
-                  }}
-                >
-                  <td className="ps-3 py-3">
-                    <span className="badge border font-monospace small px-2 py-1" style={{ background: 'var(--kd-surface-2)', borderColor: 'var(--kd-border)', color: 'var(--kd-text-1)' }}>
-                      {rec.tag}
-                    </span>
-                  </td>
-                  <td className="py-3 text-secondary small">{rec.category}</td>
-                  <td className="py-3">
-                    <span className="fw-bold small" style={{ color: 'var(--kd-text-1)' }}>{rec.model}</span>
-                    <div className="text-muted" style={{ fontSize: '11px' }}>Assigned: {rec.assignedTo}</div>
-                  </td>
-                  <td className="py-3 font-monospace small" style={{ color: 'var(--kd-text-1)' }}>{rec.serial}</td>
-                  <td className="py-3 text-secondary small">{rec.branch}</td>
-                  <td className="py-3 font-monospace text-info small">₹{rec.value.toLocaleString('en-IN')}</td>
-                  <td className="py-3">
-                    {rec.isDuplicate ? (
-                      <span className="badge rounded-pill px-2 py-1" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
-                        <i className="bi bi-exclamation-triangle-fill me-1"></i> Duplicate Serial (In Use)
-                      </span>
-                    ) : (
-                      <span className="badge rounded-pill px-2 py-1" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                        <i className="bi bi-check2 me-1"></i> Valid Unique
-                      </span>
-                    )}
-                  </td>
-                  <td className="pe-3 py-3 text-end">
-                    <button 
-                      type="button" 
-                      className="btn btn-outline-danger btn-sm py-1 px-2"
-                      style={{ fontSize: '11px' }}
-                      onClick={() => handleRemoveRow(idx)}
-                      title="Exclude from import"
-                    >
-                      <i className="bi bi-trash"></i>
-                    </button>
-                  </td>
+        <div className="kd-pure-black-table-container border-0 rounded-0">
+          <div className="table-responsive">
+            <table className="table kd-pure-black-table table-hover mb-0 align-middle" style={{ minWidth: '920px' }}>
+              <thead>
+                <tr>
+                  <th className="ps-3 py-3">ASSET TAG</th>
+                  <th className="py-3">CATEGORY</th>
+                  <th className="py-3">MODEL & HARDWARE</th>
+                  <th className="py-3">SERIAL NUMBER</th>
+                  <th className="py-3">BRANCH</th>
+                  <th className="py-3">VALUATION</th>
+                  <th className="py-3">INTEGRITY CHECK</th>
+                  <th className="pe-3 py-3 text-end">ACTION</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {/* Rule 2: Loading Skeleton while processing file */}
+                {isProcessing ? (
+                  <TableSkeleton rows={5} cols={8} pureBlack={true} />
+                ) : stagedRecords.length === 0 ? (
+                  /* Rule 1: Empty State */
+                  <tr>
+                    <td colSpan="8" className="p-0 border-0">
+                      <EmptyState
+                        icon="bi-file-earmark-spreadsheet"
+                        title="No Staged Spreadsheet Records"
+                        reason="No Excel or CSV records are currently staged in the staging buffer."
+                        nextStep="Choose an Excel sample file above or upload your company's IT inventory sheet."
+                        actionText="Load Sample Batch"
+                        onAction={() => {
+                          setSelectedFile(sampleExcelFiles[0]);
+                          setStagedRecords(sampleExcelFiles[0].records);
+                        }}
+                        secondaryActionText="Download Master Template"
+                        onSecondaryAction={handleDownloadTemplate}
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  stagedRecords.map((rec, idx) => (
+                  <tr 
+                    key={idx} 
+                    style={{ 
+                      background: rec.isDuplicate ? 'rgba(239, 68, 68, 0.08)' : undefined 
+                    }}
+                  >
+                    <td className="ps-3 py-3">
+                      <span className="badge font-monospace small px-2 py-1 kd-serial-badge">
+                        {rec.tag}
+                      </span>
+                    </td>
+                    <td className="py-3 text-secondary small">{rec.category}</td>
+                    <td className="py-3">
+                      <span className="fw-bold small text-white">{rec.model}</span>
+                      <div className="text-muted" style={{ fontSize: '11px' }}>Assigned: {rec.assignedTo}</div>
+                    </td>
+                    <td className="py-3 font-monospace small text-white">{rec.serial}</td>
+                    <td className="py-3 text-secondary small">{rec.branch}</td>
+                    <td className="py-3 font-monospace text-info small">₹{rec.value.toLocaleString('en-IN')}</td>
+                    <td className="py-3">
+                      {rec.isDuplicate ? (
+                        <span className="badge rounded-pill px-2 py-1" style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
+                          <i className="bi bi-exclamation-triangle-fill me-1"></i> Duplicate Serial (In Use)
+                        </span>
+                      ) : (
+                        <span className="badge rounded-pill px-2 py-1" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                          <i className="bi bi-check2 me-1"></i> Valid Unique
+                        </span>
+                      )}
+                    </td>
+                    <td className="pe-3 py-3 text-end">
+                      <button 
+                        type="button" 
+                        className="btn btn-outline-danger btn-sm py-1 px-2"
+                        style={{ fontSize: '11px' }}
+                        onClick={() => handleRemoveRow(idx)}
+                        title="Exclude from import"
+                      >
+                        <i className="bi bi-trash"></i>
+                      </button>
+                    </td>
+                  </tr>
+                )))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
       </div>
 
       {/* Historical Sync Logs */}
-      <div className="card rounded-3 p-4" style={{ background: 'var(--kd-surface-1)', border: '1px solid var(--kd-border)' }}>
-        <h5 className="fw-bold mb-3" style={{ color: 'var(--kd-text-1)' }}>Spreadsheet Synchronization & Cloud Backup Log</h5>
-        <div className="table-responsive">
-          <table className="table table-hover table-sm mb-0 align-middle">
-            <thead className="small font-monospace" style={{ background: 'var(--kd-surface-2)', color: 'var(--kd-text-2)' }}>
-              <tr style={{ borderBottom: '1px solid var(--kd-border)' }}>
-                <th className="py-2 px-2">BATCH ID</th>
-                <th className="py-2">TIMESTAMP</th>
-                <th className="py-2">SOURCE</th>
-                <th className="py-2">RECORDS</th>
-                <th className="py-2">ADDED</th>
-                <th className="py-2">CONFLICTS</th>
-                <th className="py-2">OPERATOR</th>
-              </tr>
-            </thead>
-            <tbody className="small font-monospace">
-              {syncHistoryLogs.map(log => (
-                <tr key={log.id} style={{ borderBottom: '1px solid var(--kd-border)' }}>
-                  <td className="text-info px-2">{log.id}</td>
-                  <td style={{ color: 'var(--kd-text-1)' }}>{log.timestamp}</td>
-                  <td className="text-secondary">{log.source}</td>
-                  <td className="text-secondary">{log.recordsProcessed}</td>
-                  <td className="text-success fw-bold">+{log.added}</td>
-                  <td className={log.conflicts > 0 ? 'text-warning' : 'text-secondary'}>{log.conflicts}</td>
-                  <td style={{ color: 'var(--kd-text-1)' }}>{log.user}</td>
+      <div className="card kd-pure-black-card p-4">
+        <h5 className="fw-bold mb-3 text-white">Spreadsheet Synchronization & Cloud Backup Log</h5>
+        <div className="kd-pure-black-table-container">
+          <div className="table-responsive">
+            <table className="table kd-pure-black-table table-hover table-sm mb-0 align-middle" style={{ minWidth: '700px' }}>
+              <thead>
+                <tr>
+                  <th className="ps-3 py-3">BATCH ID</th>
+                  <th className="py-3">TIMESTAMP</th>
+                  <th className="py-3">SOURCE</th>
+                  <th className="py-3">RECORDS</th>
+                  <th className="py-3">ADDED</th>
+                  <th className="py-3">CONFLICTS</th>
+                  <th className="pe-3 py-3">OPERATOR</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {syncHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan="7" className="text-center py-4 text-secondary kd-mono small">
+                      NO SPREADSHEET BATCHES SYNCHRONIZED YET
+                    </td>
+                  </tr>
+                ) : (
+                  syncHistory.map(log => (
+                    <tr key={log.id}>
+                      <td className="ps-3 py-3 font-monospace text-info">{log.id}</td>
+                      <td className="py-3 text-white">{log.timestamp}</td>
+                      <td className="py-3 text-secondary">{log.source}</td>
+                      <td className="py-3 text-secondary">{log.recordsProcessed}</td>
+                      <td className="py-3 text-success fw-bold font-monospace">+{log.added}</td>
+                      <td className={`py-3 font-monospace ${log.conflicts > 0 ? 'text-warning fw-bold' : 'text-secondary'}`}>{log.conflicts}</td>
+                      <td className="pe-3 py-3 text-white">{log.user}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 

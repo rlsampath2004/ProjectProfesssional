@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import BrandLogo from '../common/BrandLogo';
+import workTimerService, { formatDuration, getNavTimerSeconds } from '../../services/workTimerService';
 
 export default function Navbar({ 
   sidebarCollapsed, 
@@ -8,15 +10,42 @@ export default function Navbar({
   onQuickLock,
   hoursLogged,
   theme = "dark",
-  onToggleTheme
+  onToggleTheme,
+  onPlayIntro
 }) {
   const [currentTime, setCurrentTime] = useState(new Date());
-  const [isOnDuty, setIsOnDuty] = useState(true);
+  const [navTimer, setNavTimer] = useState(() => workTimerService.loadNavTimer());
+  const [timerSeconds, setTimerSeconds] = useState(() => getNavTimerSeconds());
 
+  // Clock tick & running timer tick
   useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+    const timer = setInterval(() => {
+      setCurrentTime(new Date());
+      // Tick the active timer every second only if running
+      const current = workTimerService.loadNavTimer();
+      if (current.isActive) {
+        setTimerSeconds(getNavTimerSeconds(current));
+      }
+    }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Sync across any custom events
+  useEffect(() => {
+    const handleTimerUpdate = (e) => {
+      const updated = e.detail || workTimerService.loadNavTimer();
+      setNavTimer(updated);
+      setTimerSeconds(getNavTimerSeconds(updated));
+    };
+    window.addEventListener('kd_nav_timer_updated', handleTimerUpdate);
+    return () => window.removeEventListener('kd_nav_timer_updated', handleTimerUpdate);
+  }, []);
+
+  const handleToggleTimer = () => {
+    const updated = workTimerService.toggleNavTimer();
+    setNavTimer(updated);
+    setTimerSeconds(getNavTimerSeconds(updated));
+  };
 
   const formatTime = (date) => {
     return date.toLocaleTimeString('en-US', {
@@ -60,16 +89,21 @@ export default function Navbar({
         </button>
 
         {/* Architectural Brand Identity */}
-        <div className="d-flex align-items-center gap-2">
-          <div className="kd-brand-mark">
-            KD
+        <div 
+          className="d-flex align-items-center gap-2 cursor-pointer"
+          onClick={onPlayIntro}
+          title="Play Brand Intro Animation"
+          style={{ cursor: onPlayIntro ? 'pointer' : 'default' }}
+        >
+          <div className="d-flex align-items-center justify-content-center">
+            <BrandLogo size={34} />
           </div>
           <div>
             <div className="fw-bold text-white text-uppercase text-truncate" style={{ letterSpacing: '0.06em', fontSize: '0.86rem', lineHeight: 1.2, maxWidth: '170px' }}>
               Kothari Distributors
             </div>
             <div className="kd-mono text-secondary d-none d-sm-block" style={{ fontSize: '0.65rem', letterSpacing: '0.04em' }}>
-              CEO IT & OPERATIONS COMMAND
+              CEO IT &amp; OPERATIONS COMMAND
             </div>
           </div>
         </div>
@@ -94,30 +128,50 @@ export default function Navbar({
         {/* Hours Logged Badge */}
         <div 
           className="d-none d-xl-flex align-items-center gap-2 px-3 py-1 rounded-2 kd-mono"
-          style={{ background: 'var(--kd-surface-1)', border: '1px solid var(--kd-border)', fontSize: '0.78rem' }}
-          title="Daily Working Hours Logged"
+          style={{ 
+            background: 'var(--kd-surface-1)', 
+            border: navTimer.isActive ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid var(--kd-border)', 
+            fontSize: '0.78rem',
+            transition: 'border-color 0.2s ease'
+          }}
+          title={navTimer.isActive ? "Live Work Shift Running" : "Total Work Shift Logged Today (Standby / Paused)"}
         >
           <span className="text-secondary">HOURS:</span>
-          <span className="text-white fw-bold">{hoursLogged}</span>
+          <span className={`fw-bold ${navTimer.isActive ? 'text-success' : 'text-white'}`}>
+            {hoursLogged || formatDuration(timerSeconds, 'clock')}
+          </span>
         </div>
 
-        {/* Duty Status Switch */}
+        {/* Work Shift Active / Standby Switch - Click to Start, Click again to Stop */}
         <button
-          className="kd-btn-outline py-1 px-2 px-sm-3"
-          onClick={() => setIsOnDuty(!isOnDuty)}
-          style={{ fontSize: '0.78rem' }}
-          title="Toggle Active Duty Status"
+          type="button"
+          className={`kd-btn-outline py-1 px-2 px-sm-3 d-flex align-items-center gap-2 ${navTimer.isActive ? 'border-success' : ''}`}
+          onClick={handleToggleTimer}
+          style={{ 
+            fontSize: '0.78rem',
+            borderColor: navTimer.isActive ? 'rgba(16, 185, 129, 0.6)' : undefined,
+            background: navTimer.isActive ? 'rgba(16, 185, 129, 0.12)' : undefined,
+            cursor: 'pointer'
+          }}
+          title={navTimer.isActive ? "Timer Active: Click to pause/stop shift timer" : "Timer Stopped: Click to start active shift timer"}
+          aria-label={navTimer.isActive ? "Stop active shift timer" : "Start active shift timer"}
         >
           <span 
             style={{ 
               width: 7, 
               height: 7, 
               borderRadius: '50%',
-              backgroundColor: isOnDuty ? '#10b981' : '#71717a',
-              display: 'inline-block'
+              backgroundColor: navTimer.isActive ? '#10b981' : '#71717a',
+              display: 'inline-block',
+              boxShadow: navTimer.isActive ? '0 0 8px #10b981' : 'none'
             }}
           />
-          <span className="d-none d-sm-inline">{isOnDuty ? 'ACTIVE' : 'STANDBY'}</span>
+          <span className="fw-semibold" style={{ color: navTimer.isActive ? '#10b981' : undefined }}>
+            {navTimer.isActive ? 'ACTIVE' : 'STANDBY'}
+          </span>
+          <span className="kd-mono d-xl-none text-white fw-bold ms-1" style={{ fontSize: '0.72rem' }}>
+            {formatDuration(timerSeconds, 'clock')}
+          </span>
         </button>
 
         {/* Attractive Executive Theme Toggle Switch (Zero Text) */}
@@ -136,6 +190,19 @@ export default function Navbar({
             <i className={`bi ${theme === 'dark' ? 'bi-moon-stars-fill' : 'bi-sun-fill'}`}></i>
           </span>
         </button>
+
+        {/* Brand Intro Replay Button */}
+        {onPlayIntro && (
+          <button
+            type="button"
+            className="kd-toggler-btn d-none d-sm-inline-flex"
+            onClick={onPlayIntro}
+            title="Play Cinematic Brand Intro Animation"
+            aria-label="Play Brand Intro"
+          >
+            <i className="bi bi-play-circle fs-6"></i>
+          </button>
+        )}
 
         {/* Quick Lock */}
         <button

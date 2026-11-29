@@ -28,6 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -54,18 +55,21 @@ public class DataInitializer implements CommandLineRunner {
     private final PasswordEncoder passwordEncoder;
     private final MfaService mfaService;
 
+    @org.springframework.beans.factory.annotation.Value("${app.security.initial-admin-password:KothariAdmin@2026!}")
+    private String initialAdminPassword;
+
     @Override
+    @Transactional
     public void run(String... args) {
         if (userRepository.count() == 0) {
             log.info("No accounts found. Seeding initial CEO/Owner administrator account...");
 
             var key = mfaService.generateSecretKey();
-            String defaultPassword = "KothariAdmin@2026!";
 
             User owner = User.builder()
                     .username("admin")
                     .email("admin@kothari.com")
-                    .passwordHash(passwordEncoder.encode(defaultPassword))
+                    .passwordHash(passwordEncoder.encode(initialAdminPassword))
                     .role(Role.ROLE_OWNER)
                     .mfaEnabled(false) // Initially false until first QR scan setup
                     .mfaSecret(key.getKey())

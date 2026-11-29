@@ -1,25 +1,83 @@
-import React, { useState } from 'react';
-import { initialEmployees } from './AllocationData';
+import React, { useState, useEffect } from 'react';
+import { InlineFieldError } from '../common/StateFeedback';
 
-export default function AllocationModal({ show, onClose, onAllocate, availableAssets = [] }) {
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState(initialEmployees[0].id);
+export default function AllocationModal({ show, onClose, onAllocate, availableAssets = [], employees = [] }) {
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [selectedAssetId, setSelectedAssetId] = useState('');
-  const [peripherals, setPeripherals] = useState('Original Charger + Carry Bag');
+  const [peripherals, setPeripherals] = useState('');
   const [handoverDate, setHandoverDate] = useState(new Date().toISOString().split('T')[0]);
   const [condition, setCondition] = useState('Excellent');
   const [notes, setNotes] = useState('');
-  const [error, setError] = useState('');
+  const [errors, setErrors] = useState({});
+
+  useEffect(() => {
+    if (employees.length > 0 && !selectedEmployeeId) {
+      setSelectedEmployeeId(employees[0].id);
+    }
+  }, [employees, selectedEmployeeId]);
+
+  // Rule 8: Restore draft if saved before session lock
+  useEffect(() => {
+    const savedDraft = localStorage.getItem('kd_draft_allocation');
+    if (savedDraft) {
+      try {
+        const parsed = JSON.parse(savedDraft);
+        if (parsed.selectedEmployeeId) setSelectedEmployeeId(parsed.selectedEmployeeId);
+        if (parsed.selectedAssetId) setSelectedAssetId(parsed.selectedAssetId);
+        if (parsed.peripherals) setPeripherals(parsed.peripherals);
+        if (parsed.notes) setNotes(parsed.notes);
+      } catch (e) {}
+    }
+    setErrors({});
+  }, [show]);
+
+  // Rule 8: Auto-save draft before lock
+  useEffect(() => {
+    const handlePreLockSave = () => {
+      if (selectedAssetId || notes) {
+        localStorage.setItem('kd_draft_allocation', JSON.stringify({
+          selectedEmployeeId,
+          selectedAssetId,
+          peripherals,
+          handoverDate,
+          condition,
+          notes
+        }));
+        localStorage.setItem('kd_draft_work', 'true');
+      }
+    };
+    window.addEventListener('kd_save_draft_before_lock', handlePreLockSave);
+    return () => window.removeEventListener('kd_save_draft_before_lock', handlePreLockSave);
+  }, [selectedEmployeeId, selectedAssetId, peripherals, handoverDate, condition, notes]);
 
   if (!show) return null;
 
+  // Rule 9: Flag exact field inline with how to fix it
+  const validate = () => {
+    const errs = {};
+    if (!selectedAssetId) {
+      errs.assetId = {
+        message: 'No hardware asset selected for allocation.',
+        fix: availableAssets.length === 0 
+          ? 'The available pool is empty. First register a new asset or change an existing asset status to Available.'
+          : 'Choose one of the active unassigned units from the dropdown list below.'
+      };
+    }
+    if (!selectedEmployeeId) {
+      errs.employeeId = {
+        message: 'No staff custodian selected.',
+        fix: 'Select the authorized employee who will assume physical custody of this device.'
+      };
+    }
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!selectedAssetId) {
-      setError('Please select an available hardware asset to allocate.');
-      return;
-    }
+    if (!validate()) return;
 
-    const employee = initialEmployees.find(e => e.id === selectedEmployeeId) || {
+    const employee = employees.find(e => e.id === selectedEmployeeId) || {
       id: selectedEmployeeId,
       name: 'Authorized Staff',
       department: 'Operations',
@@ -35,6 +93,8 @@ export default function AllocationModal({ show, onClose, onAllocate, availableAs
 
     const newAllocation = {
       id: `ALC-2024-${Math.floor(100 + Math.random() * 900)}`,
+      assetBackendId: asset.backendId || asset.id,
+      employeeBackendId: employee.backendId || employee.id,
       employeeId: employee.id,
       employeeName: employee.name,
       department: employee.department,
@@ -51,6 +111,8 @@ export default function AllocationModal({ show, onClose, onAllocate, availableAs
       notes: notes || 'Standard company equipment allocation.'
     };
 
+    localStorage.removeItem('kd_draft_allocation');
+    localStorage.removeItem('kd_draft_work');
     onAllocate(newAllocation);
     onClose();
   };
@@ -74,40 +136,43 @@ export default function AllocationModal({ show, onClose, onAllocate, availableAs
 
         <form onSubmit={handleSubmit}>
           <div className="kd-modal-body">
-            {error && (
-              <div className="alert alert-danger py-2 px-3 small kd-mono mb-3" style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
-                {error}
-              </div>
-            )}
-
             <div className="row g-3">
               {/* Employee Selection */}
               <div className="col-12">
                 <label className="form-label kd-mono text-secondary small mb-1">RECIPIENT EMPLOYEE</label>
                 <select
-                  className="form-select bg-black border-secondary text-white"
+                  className={`form-select bg-black text-white ${errors.employeeId ? 'kd-input-invalid' : 'border-secondary'}`}
                   value={selectedEmployeeId}
-                  onChange={(e) => setSelectedEmployeeId(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedEmployeeId(e.target.value);
+                    if (errors.employeeId) setErrors({ ...errors, employeeId: null });
+                  }}
                 >
-                  {initialEmployees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name} — {emp.role} ({emp.department} • {emp.branch})
-                    </option>
-                  ))}
+                  {employees.length === 0 ? (
+                    <option value="">No employees registered yet</option>
+                  ) : (
+                    employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.name} — {emp.role} ({emp.department} • {emp.branch})
+                      </option>
+                    ))
+                  )}
                 </select>
+                {errors.employeeId && (
+                  <InlineFieldError error={errors.employeeId.message} howToFix={errors.employeeId.fix} />
+                )}
               </div>
 
               {/* Hardware Asset Selection */}
               <div className="col-12">
                 <label className="form-label kd-mono text-secondary small mb-1">AVAILABLE EQUIPMENT POOL</label>
                 <select
-                  className="form-select bg-black border-secondary text-white kd-mono"
+                  className={`form-select bg-black text-white kd-mono ${errors.assetId ? 'kd-input-invalid' : 'border-secondary'}`}
                   value={selectedAssetId}
                   onChange={(e) => {
                     setSelectedAssetId(e.target.value);
-                    setError('');
+                    if (errors.assetId) setErrors({ ...errors, assetId: null });
                   }}
-                  required
                 >
                   <option value="">-- Choose Hardware from Available Inventory --</option>
                   {availableAssets.map((asset) => (
@@ -116,9 +181,22 @@ export default function AllocationModal({ show, onClose, onAllocate, availableAs
                     </option>
                   ))}
                 </select>
-                <span className="kd-mono text-secondary small" style={{ fontSize: '0.68rem' }}>
-                  {availableAssets.length} unassigned units currently in available pool.
-                </span>
+                
+                {/* Rule 9: Inline validation on available hardware */}
+                {errors.assetId && (
+                  <InlineFieldError error={errors.assetId.message} howToFix={errors.assetId.fix} />
+                )}
+
+                <div className="mt-1 d-flex align-items-center justify-content-between">
+                  <span className="kd-mono text-secondary small" style={{ fontSize: '0.68rem' }}>
+                    {availableAssets.length} unassigned units currently in available pool.
+                  </span>
+                  {availableAssets.length === 0 && (
+                    <span className="text-warning font-monospace" style={{ fontSize: '10.5px' }}>
+                      <i className="bi bi-exclamation-circle me-1"></i> Pool empty. Register hardware first.
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Secondary Peripherals */}

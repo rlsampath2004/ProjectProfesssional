@@ -1,5 +1,6 @@
 package com.kothari.dashboard.auth.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.kothari.dashboard.common.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -28,6 +29,7 @@ public class MfaRecoveryCode extends BaseEntity {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    @JsonIgnore
     @Column(name = "code_hash", nullable = false, length = 64)
     private String codeHash;
 

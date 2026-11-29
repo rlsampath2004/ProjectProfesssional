@@ -1,5 +1,4 @@
 import api from './api';
-import { initialAllocations } from '../components/allocations/AllocationData';
 import { mapBackendToCategory } from './assetService';
 
 export const transformBackendAllocation = (dto) => {
@@ -15,7 +14,7 @@ export const transformBackendAllocation = (dto) => {
     category: mapBackendToCategory(dto.assetType || 'LAPTOP'),
     serial: dto.assetSerialNumber || 'SN-UNKNOWN',
     peripherals: 'Standard Corporate Accessory Kit',
-    handoverDate: dto.issueDate || new Date().toISOString().split('T')[0],
+    handoverDate: dto.issueDate || '',
     returnDate: dto.actualReturnDate,
     expectedReturnDate: dto.expectedReturnDate,
     conditionAtHandover: dto.issueCondition || 'Good',
@@ -26,63 +25,44 @@ export const transformBackendAllocation = (dto) => {
 };
 
 export const allocationService = {
+  // Fetch allocations exclusively from backend database
   async getAllocations(params = {}) {
-    try {
-      const response = await api.get('/api/allocations', { params });
-      const pageData = response.data?.data;
-      if (pageData && Array.isArray(pageData.content)) {
-        return pageData.content.map(transformBackendAllocation);
-      }
-      if (Array.isArray(pageData)) {
-        return pageData.map(transformBackendAllocation);
-      }
-      return [];
-    } catch (err) {
-      console.warn('[AllocationService] Backend unavailable, using cached allocations:', err.message);
-      return initialAllocations;
+    const response = await api.get('/api/allocations', { params });
+    const pageData = response.data?.data;
+    if (pageData && Array.isArray(pageData.content)) {
+      return pageData.content.map(transformBackendAllocation);
     }
+    if (Array.isArray(pageData)) {
+      return pageData.map(transformBackendAllocation);
+    }
+    return [];
   },
 
   async allocateAsset(allocationData) {
-    try {
-      const payload = {
-        assetId: allocationData.assetBackendId,
-        employeeId: allocationData.employeeBackendId,
-        issueDate: allocationData.handoverDate,
-        expectedReturnDate: allocationData.expectedReturnDate,
-        issueCondition: allocationData.conditionAtHandover || 'Good',
-        undertakingAccepted: true,
-      };
-      const response = await api.post('/api/allocations', payload);
-      return transformBackendAllocation(response.data?.data);
-    } catch (err) {
-      console.warn('[AllocationService] Backend allocate failed, recording locally:', err.message);
-      return allocationData;
-    }
+    const payload = {
+      assetId: allocationData.assetBackendId || allocationData.assetId,
+      employeeId: allocationData.employeeBackendId || allocationData.employeeId,
+      issueDate: allocationData.handoverDate || new Date().toISOString().split('T')[0],
+      expectedReturnDate: allocationData.expectedReturnDate || null,
+      issueCondition: allocationData.conditionAtHandover || 'Good',
+      undertakingAccepted: true,
+    };
+    const response = await api.post('/api/allocations', payload);
+    return transformBackendAllocation(response.data?.data);
   },
 
   async returnAsset(backendId, returnCondition, returnNotes) {
-    try {
-      const response = await api.post(`/api/allocations/${backendId}/return`, {
-        returnDate: new Date().toISOString().split('T')[0],
-        returnCondition: returnCondition || 'Good',
-        returnNotes: returnNotes || 'Checked into inventory',
-      });
-      return transformBackendAllocation(response.data?.data);
-    } catch (err) {
-      console.warn('[AllocationService] Backend return failed:', err.message);
-      return null;
-    }
+    const response = await api.post(`/api/allocations/${backendId}/return`, {
+      returnDate: new Date().toISOString().split('T')[0],
+      returnCondition: returnCondition || 'Good',
+      returnNotes: returnNotes || 'Checked into inventory',
+    });
+    return transformBackendAllocation(response.data?.data);
   },
 
   async getHandoverReceipt(backendId) {
-    try {
-      const response = await api.get(`/api/allocations/${backendId}/receipt`);
-      return response.data?.data;
-    } catch (err) {
-      console.warn('[AllocationService] Receipt fetch failed:', err.message);
-      return null;
-    }
+    const response = await api.get(`/api/allocations/${backendId}/receipt`);
+    return response.data?.data;
   },
 };
 

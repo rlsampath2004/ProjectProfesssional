@@ -1,5 +1,6 @@
 package com.kothari.dashboard.auth.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.kothari.dashboard.common.BaseEntity;
 import jakarta.persistence.*;
 import lombok.*;
@@ -39,6 +40,7 @@ public class User extends BaseEntity implements UserDetails {
     @Column(name = "email", nullable = false, unique = true, length = 150)
     private String email;
 
+    @JsonIgnore
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
@@ -51,6 +53,7 @@ public class User extends BaseEntity implements UserDetails {
     @Builder.Default
     private boolean mfaEnabled = true;
 
+    @JsonIgnore
     @Column(name = "mfa_secret", length = 100)
     private String mfaSecret;
 
@@ -58,6 +61,7 @@ public class User extends BaseEntity implements UserDetails {
      * Incremented whenever "Sign Out All Devices" is triggered.
      * Evaluated against access token claims for instant revocation.
      */
+    @JsonIgnore
     @Column(name = "token_version", nullable = false)
     @Builder.Default
     private int tokenVersion = 1;

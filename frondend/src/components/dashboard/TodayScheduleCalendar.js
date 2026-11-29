@@ -8,68 +8,13 @@ export default function TodayScheduleCalendar() {
 
   const [selectedDate, setSelectedDate] = useState(todayDateNum);
   
-  // Schedule items organized by date (defaults for today and tomorrow)
+  // Schedule items organized by date
   const [scheduleData, setScheduleData] = useState(() => {
     try {
       const saved = localStorage.getItem('kd_schedule_data');
       if (saved) return JSON.parse(saved);
     } catch (e) {}
-    return {
-      [todayDateNum]: [
-        {
-          id: 1,
-          time: '09:30',
-          title: 'IT Hardware Stocktake & SIM Inventory Audit',
-          category: 'AUDIT',
-          done: true
-        },
-        {
-          id: 2,
-          time: '11:15',
-          title: 'Warehouse A4 & Thermal Label Printers Firmware Review',
-          category: 'HARDWARE',
-          done: true
-        },
-        {
-          id: 3,
-          time: '14:30',
-          title: 'Authorise Laptop Allocations for New Engineers',
-          category: 'ALLOCATION',
-          done: false,
-          current: true
-        },
-        {
-          id: 4,
-          time: '16:00',
-          title: 'OLX Buyer Negotiation & Price Closing (Decommissioned Units)',
-          category: 'OLX SALES',
-          done: false
-        },
-        {
-          id: 5,
-          time: '17:45',
-          title: 'Daily Hours & Operational Wrap-Up with Branch Leads',
-          category: 'EXECUTIVE',
-          done: false
-        }
-      ],
-      [todayDateNum + 1]: [
-        {
-          id: 6,
-          time: '10:00',
-          title: 'Weekly Management Hours Review & Payroll Verification',
-          category: 'EXECUTIVE',
-          done: false
-        },
-        {
-          id: 7,
-          time: '14:00',
-          title: 'Vendor Bulk Invoice Import & Excel Reconciliation',
-          category: 'OPERATIONS',
-          done: false
-        }
-      ]
-    };
+    return {};
   });
 
   const [newEventTitle, setNewEventTitle] = useState('');
@@ -133,7 +78,7 @@ export default function TodayScheduleCalendar() {
   }, [today, scheduleData]);
 
   return (
-    <div className="kd-panel h-100">
+    <div className="kd-panel">
       {/* Header */}
       <div className="kd-panel-header">
         <div>
@@ -250,7 +195,17 @@ export default function TodayScheduleCalendar() {
         )}
 
         {/* Chronological Timeline */}
-        <div className="pt-1" style={{ maxHeight: '280px', overflowY: 'auto' }}>
+        <div 
+          className="pt-1 kd-task-list-scroll" 
+          style={{ 
+            maxHeight: '280px', 
+            overflowY: 'auto', 
+            overflowX: 'hidden', 
+            overscrollBehavior: 'contain',
+            WebkitOverflowScrolling: 'touch',
+            paddingRight: '6px'
+          }}
+        >
           {currentItems.length === 0 ? (
             <div className="text-center py-4 text-secondary kd-mono small">
               <i className="bi bi-calendar-check fs-4 d-block mb-1 text-secondary opacity-50"></i>

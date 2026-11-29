@@ -22,5 +22,9 @@ public interface AuthService {
     void logoutAllDevices(UUID userId, String ipAddress);
 
     void changePassword(UUID userId, ChangePasswordRequest request);
+
+    void requestPasswordReset(ForgotPasswordRequest request, String ipAddress, String userAgent);
+
+    void resetPassword(ResetPasswordRequest request, String ipAddress, String userAgent);
 }
 

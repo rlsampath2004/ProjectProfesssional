@@ -49,6 +49,8 @@ export default function FleetSnapshot({ onNavigateTab }) {
           ]);
         }
       }
+    }).catch((err) => {
+      console.warn('[FleetSnapshot] Failed to load fleet summary:', err.message);
     });
     return () => { isMounted = false; };
   }, []);

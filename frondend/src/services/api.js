@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { sanitizePayload } from '../utils/security';
 
 // Base API configuration with local backend fallback for development and environment override for production
 const API_BASE_URL = process.env.REACT_APP_API_URL || (process.env.NODE_ENV === 'development' ? 'http://localhost:8080' : '');
@@ -11,15 +12,20 @@ const api = axios.create({
   withCredentials: true, // Enables sending and receiving HttpOnly cookies (refresh tokens)
 });
 
-// In-memory access token storage (XSS defense) with session-persistence fallback
-let inMemoryToken = sessionStorage.getItem('kd_access_token') || null;
+// Access token storage with persistent fallback across reloads and tab navigations
+let inMemoryToken = 
+  sessionStorage.getItem('kd_access_token') || 
+  localStorage.getItem('kd_access_token') || 
+  null;
 
 export const setAccessToken = (token) => {
   inMemoryToken = token;
   if (token) {
-    sessionStorage.setItem('kd_access_token', token);
+    try { sessionStorage.setItem('kd_access_token', token); } catch (e) {}
+    try { localStorage.setItem('kd_access_token', token); } catch (e) {}
   } else {
-    sessionStorage.removeItem('kd_access_token');
+    try { sessionStorage.removeItem('kd_access_token'); } catch (e) {}
+    try { localStorage.removeItem('kd_access_token'); } catch (e) {}
   }
 };
 
@@ -33,16 +39,44 @@ export const setTokenProvider = (fn) => {
   tokenProvider = fn;
 };
 
+// Rule 5: Network Latency & Progress Tracker
+let activeRequestsCount = 0;
+let slowNetworkTimer = null;
+
+const startRequestTracking = () => {
+  activeRequestsCount++;
+  if (!slowNetworkTimer) {
+    slowNetworkTimer = setTimeout(() => {
+      if (activeRequestsCount > 0) {
+        window.dispatchEvent(new CustomEvent('kd_slow_network', { detail: { slow: true } }));
+      }
+    }, 2200);
+  }
+};
+
+const finishRequestTracking = () => {
+  activeRequestsCount = Math.max(0, activeRequestsCount - 1);
+  if (activeRequestsCount === 0) {
+    if (slowNetworkTimer) {
+      clearTimeout(slowNetworkTimer);
+      slowNetworkTimer = null;
+    }
+    window.dispatchEvent(new CustomEvent('kd_slow_network', { detail: { slow: false } }));
+  }
+};
+
 // Request Interceptor: injects Bearer token into Authorization header
 api.interceptors.request.use(
   async (config) => {
-    // Avoid recursion on auth endpoints
-    if (config.url?.includes('/api/auth/')) {
-      return config;
-    }
+    startRequestTracking();
+    // Avoid recursion on public auth endpoints when lazily fetching token
+    const isPublicAuthEndpoint =
+      config.url?.includes('/api/auth/login') ||
+      config.url?.includes('/api/auth/refresh') ||
+      config.url?.includes('/api/auth/mfa/verify');
 
     let token = getAccessToken();
-    if (!token && tokenProvider) {
+    if (!token && tokenProvider && !isPublicAuthEndpoint) {
       try {
         token = await tokenProvider();
       } catch (e) {
@@ -53,9 +87,18 @@ api.interceptors.request.use(
     if (token) {
       config.headers['Authorization'] = `Bearer ${token}`;
     }
+
+    // XSS Form Defense: Sanitize request payload strings before dispatch
+    if (config.data && typeof config.data === 'object' && !(config.data instanceof FormData)) {
+      config.data = sanitizePayload(config.data);
+    }
+
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => {
+    finishRequestTracking();
+    return Promise.reject(error);
+  }
 );
 
 // Response Interceptor: handles 401 Unauthorized by attempting a token refresh
@@ -74,9 +117,24 @@ const processQueue = (error, token = null) => {
 };
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    finishRequestTracking();
+    return response;
+  },
   async (error) => {
+    finishRequestTracking();
     const originalRequest = error.config;
+
+    // Rule 7: Permission Denied Interception (HTTP 403)
+    if (error.response?.status === 403) {
+      window.dispatchEvent(new CustomEvent('kd_permission_denied', {
+        detail: {
+          url: originalRequest?.url,
+          action: originalRequest?.url || 'Operation',
+          message: error.response?.data?.message || 'Access Denied: Action requires RBAC Tier 3 (Security Officer / Executive Clearance).'
+        }
+      }));
+    }
 
     // Only attempt refresh on 401 if not already refreshing and not an auth endpoint
     if (
@@ -114,8 +172,30 @@ api.interceptors.response.use(
           return api(originalRequest);
         }
       } catch (refreshError) {
+        // Clear stale token so tokenProvider generates a fresh session instead of reusing expired credentials
+        setAccessToken(null);
+
+        // Fallback: If cookie refresh failed (e.g. cross-port cookies blocked by browser Tracking Prevention),
+        // attempt seamless re-authentication via tokenProvider before failing
+        if (tokenProvider) {
+          try {
+            const reauthToken = await tokenProvider();
+            if (reauthToken) {
+              setAccessToken(reauthToken);
+              processQueue(null, reauthToken);
+              originalRequest.headers['Authorization'] = `Bearer ${reauthToken}`;
+              return api(originalRequest);
+            }
+          } catch (reauthErr) {
+            console.warn('[API] Re-authentication failed:', reauthErr.message);
+          }
+        }
+
         processQueue(refreshError, null);
         setAccessToken(null);
+
+        // Rule 8: Save work before signing them out or locking
+        window.dispatchEvent(new CustomEvent('kd_save_draft_before_lock'));
         // Dispatch session expired custom event for app UI to handle gracefully
         window.dispatchEvent(new CustomEvent('kd_session_expired'));
         return Promise.reject(refreshError);
@@ -129,10 +209,4 @@ api.interceptors.response.use(
 );
 
 export default api;
-
-// Clear the access token from sessionStorage on tab/window close to reduce XSS exposure window.
-// The HttpOnly refresh cookie persists and can silently re-issue a new access token on next open.
-window.addEventListener('beforeunload', () => {
-  sessionStorage.removeItem('kd_access_token');
-});
 

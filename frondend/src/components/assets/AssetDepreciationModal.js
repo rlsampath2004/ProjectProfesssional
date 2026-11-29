@@ -183,20 +183,21 @@ export default function AssetDepreciationModal({ isOpen, onClose, assets = [], o
             </div>
 
             {/* Depreciation Breakdown Table */}
-            <div className="table-responsive">
-              <table className="table table-hover table-sm mb-0 align-middle">
-                <thead className="small font-monospace" style={{ background: 'var(--kd-surface-2)', color: 'var(--kd-text-2)' }}>
-                  <tr style={{ borderBottom: '1px solid var(--kd-border)' }}>
-                    <th className="py-2 px-2">TAG ID</th>
-                    <th className="py-2">MODEL</th>
-                    <th className="py-2">ACQUIRED</th>
-                    <th className="py-2">AGE</th>
-                    <th className="py-2">INITIAL (₹)</th>
-                    <th className="py-2">NET BOOK VALUE (₹)</th>
-                    <th className="py-2">DEPRECIATION %</th>
-                    <th className="py-2 text-end pe-2">RECOMMENDATION</th>
-                  </tr>
-                </thead>
+            <div className="kd-pure-black-table-container">
+              <div className="table-responsive">
+                <table className="table kd-pure-black-table table-hover table-sm mb-0 align-middle" style={{ minWidth: '780px' }}>
+                  <thead className="small font-monospace">
+                    <tr>
+                      <th className="py-2 px-3">TAG ID</th>
+                      <th className="py-2">MODEL</th>
+                      <th className="py-2">ACQUIRED</th>
+                      <th className="py-2">AGE</th>
+                      <th className="py-2">INITIAL (₹)</th>
+                      <th className="py-2">NET BOOK VALUE (₹)</th>
+                      <th className="py-2">DEPRECIATION %</th>
+                      <th className="py-2 text-end pe-3">RECOMMENDATION</th>
+                    </tr>
+                  </thead>
                 <tbody className="small font-monospace">
                   {filtered.slice(0, 15).map(item => {
                     const depPercent = Math.round((item.totalDepreciated / item.original) * 100);
@@ -235,6 +236,7 @@ export default function AssetDepreciationModal({ isOpen, onClose, assets = [], o
                   })}
                 </tbody>
               </table>
+              </div>
             </div>
 
           </div>

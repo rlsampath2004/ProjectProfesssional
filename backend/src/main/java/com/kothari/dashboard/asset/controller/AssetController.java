@@ -4,8 +4,12 @@ import com.kothari.dashboard.asset.dto.*;
 import com.kothari.dashboard.asset.entity.AssetStatus;
 import com.kothari.dashboard.asset.entity.AssetType;
 import com.kothari.dashboard.asset.service.AssetService;
+import com.kothari.dashboard.auth.entity.User;
 import com.kothari.dashboard.common.ApiResponse;
 import com.kothari.dashboard.common.PageResponse;
+import com.kothari.dashboard.security.service.AdminAuditLoggingService;
+import com.kothari.dashboard.security.service.CommandSanitizationService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -14,112 +18,155 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/assets")
 @RequiredArgsConstructor
+@PreAuthorize("isAuthenticated()")
 public class AssetController {
 
     private final AssetService assetService;
+    private final AdminAuditLoggingService adminAuditLoggingService;
+    private final CommandSanitizationService commandSanitizationService;
 
-    // Fallback owner UUID used until SecurityContext / JWT extraction is linked in Step 2
-    private static final UUID DEFAULT_OWNER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-
-    private UUID resolveOwnerId(Principal principal) {
-        if (principal == null) {
-            return DEFAULT_OWNER_ID;
+    private UUID getAuthenticatedUserId(User currentUser) {
+        if (currentUser == null) {
+            throw new AccessDeniedException("Authentication required: Missing or invalid security context.");
         }
-        if (principal instanceof org.springframework.security.core.Authentication auth) {
-            if (auth.getPrincipal() instanceof com.kothari.dashboard.auth.entity.User user) {
-                return user.getId();
-            }
-        }
-        if (principal.getName() != null) {
-            try {
-                return UUID.fromString(principal.getName());
-            } catch (IllegalArgumentException ignored) {
-            }
-        }
-        return DEFAULT_OWNER_ID;
+        return currentUser.getId();
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('OWNER', 'IT_MANAGER', 'AUDITOR')")
     public ResponseEntity<ApiResponse<PageResponse<AssetResponseDto>>> getAssets(
-            Principal principal,
+            @AuthenticationPrincipal User currentUser,
             @RequestParam(required = false) AssetStatus status,
             @RequestParam(required = false) AssetType type,
             @RequestParam(required = false) String query,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
 
-        UUID ownerId = resolveOwnerId(principal);
+        UUID ownerId = getAuthenticatedUserId(currentUser);
         PageResponse<AssetResponseDto> response = assetService.getAllAssets(ownerId, status, type, query, pageable);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<AssetResponseDto>> getAssetById(Principal principal, @PathVariable UUID id) {
-        UUID ownerId = resolveOwnerId(principal);
+    @PreAuthorize("hasAnyRole('OWNER', 'IT_MANAGER', 'AUDITOR')")
+    public ResponseEntity<ApiResponse<AssetResponseDto>> getAssetById(
+            @AuthenticationPrincipal User currentUser, 
+            @PathVariable UUID id) {
+        UUID ownerId = getAuthenticatedUserId(currentUser);
         AssetResponseDto response = assetService.getAssetById(ownerId, id);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('OWNER', 'IT_MANAGER')")
     public ResponseEntity<ApiResponse<AssetResponseDto>> createAsset(
-            Principal principal,
-            @Valid @RequestBody AssetRequestDto requestDto) {
+            @AuthenticationPrincipal User currentUser,
+            @Valid @RequestBody AssetRequestDto requestDto,
+            HttpServletRequest request) {
 
-        UUID ownerId = resolveOwnerId(principal);
+        // Sanitize free-text fields against command/XSS injection
+        commandSanitizationService.validateSafeText(requestDto.getName(), "Asset Name");
+        commandSanitizationService.validateSafeText(requestDto.getNotes(), "Notes");
+        commandSanitizationService.validateSafeText(requestDto.getLocation(), "Location");
+        commandSanitizationService.validateSafeText(requestDto.getBrand(), "Brand");
+        commandSanitizationService.validateSafeText(requestDto.getModel(), "Model");
+
+        UUID ownerId = getAuthenticatedUserId(currentUser);
         AssetResponseDto created = assetService.createAsset(ownerId, requestDto);
+        adminAuditLoggingService.logAdminAction(
+                currentUser.getUsername(), "CREATE_ASSET", "Asset/" + created.getId(),
+                request.getRemoteAddr(), request.getHeader("User-Agent"),
+                "Tag: " + requestDto.getAssetTag());
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok("Asset enrolled successfully", created));
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('OWNER', 'IT_MANAGER')")
     public ResponseEntity<ApiResponse<AssetResponseDto>> updateAsset(
-            Principal principal,
+            @AuthenticationPrincipal User currentUser,
             @PathVariable UUID id,
-            @Valid @RequestBody AssetRequestDto requestDto) {
+            @Valid @RequestBody AssetRequestDto requestDto,
+            HttpServletRequest request) {
 
-        UUID ownerId = resolveOwnerId(principal);
+        // Sanitize free-text fields against command/XSS injection
+        commandSanitizationService.validateSafeText(requestDto.getName(), "Asset Name");
+        commandSanitizationService.validateSafeText(requestDto.getNotes(), "Notes");
+        commandSanitizationService.validateSafeText(requestDto.getLocation(), "Location");
+        commandSanitizationService.validateSafeText(requestDto.getBrand(), "Brand");
+        commandSanitizationService.validateSafeText(requestDto.getModel(), "Model");
+
+        UUID ownerId = getAuthenticatedUserId(currentUser);
         AssetResponseDto updated = assetService.updateAsset(ownerId, id, requestDto);
+        adminAuditLoggingService.logAdminAction(
+                currentUser.getUsername(), "UPDATE_ASSET", "Asset/" + id,
+                request.getRemoteAddr(), request.getHeader("User-Agent"), "");
         return ResponseEntity.ok(ApiResponse.ok("Asset updated successfully", updated));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteAsset(Principal principal, @PathVariable UUID id) {
-        UUID ownerId = resolveOwnerId(principal);
+    @PreAuthorize("hasRole('OWNER')")
+    public ResponseEntity<ApiResponse<Void>> deleteAsset(
+            @AuthenticationPrincipal User currentUser,
+            @PathVariable UUID id,
+            HttpServletRequest request) {
+        UUID ownerId = getAuthenticatedUserId(currentUser);
         assetService.deleteAsset(ownerId, id);
+        adminAuditLoggingService.logAdminAction(
+                currentUser.getUsername(), "DELETE_ASSET", "Asset/" + id,
+                request.getRemoteAddr(), request.getHeader("User-Agent"), "");
         return ResponseEntity.ok(ApiResponse.ok("Asset deleted successfully", null));
     }
 
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('OWNER', 'IT_MANAGER')")
     public ResponseEntity<ApiResponse<AssetResponseDto>> updateStatus(
-            Principal principal,
+            @AuthenticationPrincipal User currentUser,
             @PathVariable UUID id,
-            @Valid @RequestBody AssetStatusUpdateDto updateDto) {
+            @Valid @RequestBody AssetStatusUpdateDto updateDto,
+            HttpServletRequest request) {
 
-        UUID ownerId = resolveOwnerId(principal);
+        // Sanitize free-text fields
+        commandSanitizationService.validateSafeText(updateDto.getReason(), "Status Change Reason");
+        commandSanitizationService.validateSafeText(updateDto.getNewLocation(), "Location");
+
+        UUID ownerId = getAuthenticatedUserId(currentUser);
         AssetResponseDto updated = assetService.updateAssetStatus(ownerId, id, updateDto);
+        adminAuditLoggingService.logAdminAction(
+                currentUser.getUsername(), "UPDATE_ASSET_STATUS", "Asset/" + id,
+                request.getRemoteAddr(), request.getHeader("User-Agent"),
+                "New status: " + (updateDto.getNewStatus() != null ? updateDto.getNewStatus().name() : "N/A"));
         return ResponseEntity.ok(ApiResponse.ok("Status transition recorded", updated));
     }
 
     @GetMapping("/{id}/history")
-    public ResponseEntity<ApiResponse<List<AssetHistoryResponseDto>>> getHistory(Principal principal, @PathVariable UUID id) {
-        UUID ownerId = resolveOwnerId(principal);
+    @PreAuthorize("hasAnyRole('OWNER', 'IT_MANAGER', 'AUDITOR')")
+    public ResponseEntity<ApiResponse<List<AssetHistoryResponseDto>>> getHistory(
+            @AuthenticationPrincipal User currentUser, 
+            @PathVariable UUID id) {
+        UUID ownerId = getAuthenticatedUserId(currentUser);
         List<AssetHistoryResponseDto> history = assetService.getAssetHistory(ownerId, id);
         return ResponseEntity.ok(ApiResponse.ok(history));
     }
 
     @GetMapping("/{id}/depreciation")
-    public ResponseEntity<ApiResponse<AssetDepreciationDto>> getDepreciation(Principal principal, @PathVariable UUID id) {
-        UUID ownerId = resolveOwnerId(principal);
+    @PreAuthorize("hasAnyRole('OWNER', 'IT_MANAGER', 'AUDITOR')")
+    public ResponseEntity<ApiResponse<AssetDepreciationDto>> getDepreciation(
+            @AuthenticationPrincipal User currentUser, 
+            @PathVariable UUID id) {
+        UUID ownerId = getAuthenticatedUserId(currentUser);
         AssetDepreciationDto depreciation = assetService.calculateDepreciation(ownerId, id);
         return ResponseEntity.ok(ApiResponse.ok(depreciation));
     }
@@ -129,8 +176,11 @@ public class AssetController {
      * Neutralizes CSV Formula Injection (prepends single quote ' to cells starting with =, +, -, @)
      */
     @GetMapping("/export/csv")
-    public void exportCsv(Principal principal, HttpServletResponse response) throws IOException {
-        UUID ownerId = resolveOwnerId(principal);
+    @PreAuthorize("hasAnyRole('OWNER', 'IT_MANAGER')")
+    public void exportCsv(
+            @AuthenticationPrincipal User currentUser, 
+            HttpServletResponse response) throws IOException {
+        UUID ownerId = getAuthenticatedUserId(currentUser);
         List<AssetResponseDto> assets = assetService.getAllForExport(ownerId);
 
         response.setContentType("text/csv");

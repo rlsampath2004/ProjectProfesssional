@@ -1,5 +1,4 @@
 import api from './api';
-import { initialEmployees } from '../components/allocations/AllocationData';
 
 export const transformBackendEmployee = (dto) => {
   return {
@@ -31,63 +30,39 @@ export const transformFrontendEmployee = (emp) => {
 };
 
 export const employeeService = {
+  // Fetch employees exclusively from backend database
   async getEmployees(params = {}) {
-    try {
-      const response = await api.get('/api/employees', { params });
-      const pageData = response.data?.data;
-      if (pageData && Array.isArray(pageData.content)) {
-        return pageData.content.map(transformBackendEmployee);
-      }
-      if (Array.isArray(pageData)) {
-        return pageData.map(transformBackendEmployee);
-      }
-      return [];
-    } catch (err) {
-      console.warn('[EmployeeService] Backend unavailable, using cached employee list:', err.message);
-      return initialEmployees;
+    const response = await api.get('/api/employees', { params });
+    const pageData = response.data?.data;
+    if (pageData && Array.isArray(pageData.content)) {
+      return pageData.content.map(transformBackendEmployee);
     }
+    if (Array.isArray(pageData)) {
+      return pageData.map(transformBackendEmployee);
+    }
+    return [];
   },
 
   async createEmployee(data) {
-    try {
-      const dto = transformFrontendEmployee(data);
-      const response = await api.post('/api/employees', dto);
-      return transformBackendEmployee(response.data?.data);
-    } catch (err) {
-      console.warn('[EmployeeService] Backend create failed, saving locally:', err.message);
-      return data;
-    }
+    const dto = transformFrontendEmployee(data);
+    const response = await api.post('/api/employees', dto);
+    return transformBackendEmployee(response.data?.data);
   },
 
   async updateEmployee(id, data) {
-    try {
-      const dto = transformFrontendEmployee(data);
-      const response = await api.put(`/api/employees/${data.backendId || id}`, dto);
-      return transformBackendEmployee(response.data?.data);
-    } catch (err) {
-      console.warn('[EmployeeService] Backend update failed, updating locally:', err.message);
-      return data;
-    }
+    const dto = transformFrontendEmployee(data);
+    const response = await api.put(`/api/employees/${data.backendId || id}`, dto);
+    return transformBackendEmployee(response.data?.data);
   },
 
   async deleteEmployee(id, backendId) {
-    try {
-      await api.delete(`/api/employees/${backendId || id}`);
-      return true;
-    } catch (err) {
-      console.warn('[EmployeeService] Backend delete failed:', err.message);
-      return true;
-    }
+    await api.delete(`/api/employees/${backendId || id}`);
+    return true;
   },
 
   async getExitClearance(backendId) {
-    try {
-      const response = await api.get(`/api/employees/${backendId}/clearance`);
-      return response.data?.data;
-    } catch (err) {
-      console.warn('[EmployeeService] Exit clearance query failed:', err.message);
-      return null;
-    }
+    const response = await api.get(`/api/employees/${backendId}/clearance`);
+    return response.data?.data;
   },
 };
 

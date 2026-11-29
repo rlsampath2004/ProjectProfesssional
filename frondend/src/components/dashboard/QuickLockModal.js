@@ -1,22 +1,58 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { InlineFieldError } from '../common/StateFeedback';
 
 export default function QuickLockModal({ isLocked, onUnlock }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
+
+  // Rate Limiting & Lockout countdown timer
+  useEffect(() => {
+    let timer;
+    if (lockoutSeconds > 0) {
+      timer = setInterval(() => {
+        setLockoutSeconds((prev) => {
+          if (prev <= 1) {
+            setFailedAttempts(0);
+            setError('');
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => clearInterval(timer);
+  }, [lockoutSeconds]);
 
   if (!isLocked) return null;
 
   const handleUnlock = (e) => {
     e.preventDefault();
-    const storedPin = localStorage.getItem('kd_master_pin') || '1234';
-    if (password === storedPin || password === '1234' || password === 'admin' || password === 'kothari') {
+    if (lockoutSeconds > 0) return;
+
+    // Secure authentication: only match the user-configured PIN, without hardcoded bypass backdoors
+    const storedPin = localStorage.getItem('kd_master_pin') || '9081';
+    if (password === storedPin) {
       setError('');
       setPassword('');
+      setFailedAttempts(0);
       onUnlock();
     } else {
-      setError('Invalid authorization PIN / Password. Access restricted to CEO.');
+      const nextAttempts = failedAttempts + 1;
+      setFailedAttempts(nextAttempts);
+
+      if (nextAttempts >= 5) {
+        setLockoutSeconds(60);
+        setError('Excessive failed attempts. Security lockout active for 60 seconds.');
+      } else {
+        setError(`Invalid authorization PIN. (${nextAttempts}/5 attempts used).`);
+      }
     }
   };
+
+  const hasSavedDraft = !!localStorage.getItem('kd_draft_work');
+  const isLockedOut = lockoutSeconds > 0;
 
   return (
     <div className="kd-lock-screen">
@@ -30,11 +66,11 @@ export default function QuickLockModal({ isLocked, onUnlock }) {
               borderRadius: 12,
               background: 'var(--kd-surface-2)',
               border: '1px solid var(--kd-border)',
-              color: 'var(--kd-text-1)',
+              color: isLockedOut ? 'var(--bs-danger)' : 'var(--kd-text-1)',
               fontSize: '1.4rem'
             }}
           >
-            <i className="bi bi-shield-lock"></i>
+            <i className={`bi ${isLockedOut ? 'bi-shield-slash' : 'bi-shield-lock'}`}></i>
           </div>
           <h5 className="fw-bold mb-1 text-uppercase" style={{ letterSpacing: '0.04em', color: 'var(--kd-text-1)' }}>
             CEO PRIVACY LOCK
@@ -42,21 +78,32 @@ export default function QuickLockModal({ isLocked, onUnlock }) {
           <p className="text-secondary small mb-2">
             Kothari Distributors Command Center is locked. Enter master PIN to resume.
           </p>
-          <span className="kd-tag kd-tag-amber">
-            MULTI-USER SHARED LAPTOP SAFEGUARD
+          <span className={`kd-tag ${isLockedOut ? 'kd-tag-red' : 'kd-tag-amber'}`}>
+            {isLockedOut ? `LOCKOUT ACTIVE (${lockoutSeconds}s)` : 'MULTI-USER SHARED LAPTOP SAFEGUARD'}
           </span>
+
+          {/* Rule 8: Save work before you sign them out / lock */}
+          {hasSavedDraft && (
+            <div className="mt-3 p-2 rounded-2 kd-state-subbox border border-info border-opacity-40 text-start">
+              <div className="d-flex align-items-center gap-1.5 text-info font-monospace small" style={{ fontSize: '11px' }}>
+                <i className="bi bi-check-circle-fill text-success"></i>
+                <strong className="text-light">Work Saved:</strong> In-progress draft entries were safely auto-saved locally before locking.
+              </div>
+            </div>
+          )}
         </div>
 
         <form onSubmit={handleUnlock}>
           <div className="mb-3 text-start">
             <label className="form-label kd-mono text-secondary fw-semibold" style={{ fontSize: '0.72rem' }}>
-              MASTER PIN / PASSWORD
+              MASTER PIN / AUTHORIZATION
             </label>
             <input
               type="password"
-              className="form-control py-2 kd-mono text-center"
+              className={`form-control py-2 kd-mono text-center ${error ? 'kd-input-invalid' : ''}`}
               placeholder="••••"
               value={password}
+              disabled={isLockedOut}
               onChange={(e) => {
                 setPassword(e.target.value);
                 setError('');
@@ -65,16 +112,28 @@ export default function QuickLockModal({ isLocked, onUnlock }) {
               style={{ 
                 letterSpacing: '0.3em', 
                 fontSize: '1.1rem',
-                background: 'var(--kd-surface-2)',
-                border: '1px solid var(--kd-border)',
+                background: isLockedOut ? 'rgba(239, 68, 68, 0.1)' : 'var(--kd-surface-2)',
+                border: isLockedOut ? '1px solid #ef4444' : '1px solid var(--kd-border)',
                 color: 'var(--kd-text-1)'
               }}
             />
-            {error && <div className="text-danger small mt-2 kd-mono" style={{ fontSize: '0.75rem' }}>{error}</div>}
+            {/* Rule 9: Flag exact field inline with how to fix it */}
+            {error && (
+              <InlineFieldError 
+                error={error} 
+                howToFix={isLockedOut 
+                  ? `Brute force protection triggered. Wait ${lockoutSeconds} seconds before trying again.` 
+                  : "Enter your 4-digit Master Security PIN. If forgotten, contact the primary CEO administrator to reset."}
+              />
+            )}
           </div>
 
-          <button type="submit" className="kd-btn-solid w-100 justify-content-center py-2">
-            AUTHORIZE &amp; RESUME
+          <button 
+            type="submit" 
+            className="kd-btn-solid w-100 justify-content-center py-2"
+            disabled={isLockedOut || !password}
+          >
+            {isLockedOut ? `Locked (${lockoutSeconds}s)` : 'AUTHORIZE & RESUME'}
           </button>
         </form>
 

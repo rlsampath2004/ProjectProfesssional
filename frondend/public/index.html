@@ -1,9 +1,27 @@
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="dark" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
+    <script>
+      (function() {
+        try {
+          var t = localStorage.getItem('kd_theme') || 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          document.documentElement.setAttribute('data-bs-theme', t);
+          if (t === 'light') {
+            document.documentElement.classList.add('theme-light');
+            document.documentElement.style.backgroundColor = '#f8fafc';
+          } else {
+            document.documentElement.classList.add('theme-dark');
+            document.documentElement.style.backgroundColor = '#000000';
+          }
+        } catch(e) {}
+      })();
+    </script>
     <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="theme-color" content="#000000" />
     <meta
       name="description"

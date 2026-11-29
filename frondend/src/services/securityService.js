@@ -1,17 +1,17 @@
 import api from './api';
-import { securityAuditLogs } from '../components/security/SecurityData';
 
 export const transformBackendSecurityEvent = (event) => {
   let type = 'info';
   let status = 'Authorized';
 
-  if (event.severity === 'CRITICAL' || event.eventType.includes('THEFT') || event.eventType.includes('FAILURE')) {
+  const eventType = event.eventType || '';
+  if (event.severity === 'CRITICAL' || eventType.includes('THEFT') || eventType.includes('FAILURE')) {
     type = 'danger';
     status = 'Security Alert';
-  } else if (event.severity === 'WARN' || event.eventType.includes('LOCKED')) {
+  } else if (event.severity === 'WARN' || eventType.includes('LOCKED')) {
     type = 'warning';
     status = 'Restricted';
-  } else if (event.eventType.includes('SUCCESS')) {
+  } else if (eventType.includes('SUCCESS')) {
     type = 'success';
     status = 'Verified';
   }
@@ -19,7 +19,7 @@ export const transformBackendSecurityEvent = (event) => {
   return {
     id: event.id ? String(event.id).slice(0, 8).toUpperCase() : `AUD-${Math.floor(Math.random() * 1000)}`,
     backendId: event.id,
-    timestamp: event.createdAt ? new Date(event.createdAt).toLocaleString('en-IN') : new Date().toLocaleString('en-IN'),
+    timestamp: event.createdAt ? new Date(event.createdAt).toLocaleString('en-IN') : '',
     event: event.details || event.eventType,
     device: event.userAgent ? (event.userAgent.includes('Mobile') ? 'Mobile Terminal' : 'Office Workstation') : 'System Core',
     ip: event.ipAddress || 'Internal Loopback',
@@ -29,20 +29,18 @@ export const transformBackendSecurityEvent = (event) => {
 };
 
 export const securityService = {
+  // Fetch security audit events exclusively from backend database
   async getSecurityLogs(params = {}) {
-    try {
-      const response = await api.get('/api/security/events', { params });
-      const pageData = response.data?.data;
-      if (pageData?.content && Array.isArray(pageData.content) && pageData.content.length > 0) {
-        return pageData.content.map(transformBackendSecurityEvent);
-      }
-      return securityAuditLogs;
-    } catch (err) {
-      console.warn('[SecurityService] Backend events unavailable, using cached audit logs:', err.message);
-      return securityAuditLogs;
+    const response = await api.get('/api/security/events', { params });
+    const pageData = response.data?.data;
+    if (pageData && Array.isArray(pageData.content)) {
+      return pageData.content.map(transformBackendSecurityEvent);
     }
+    if (Array.isArray(pageData)) {
+      return pageData.map(transformBackendSecurityEvent);
+    }
+    return [];
   },
 };
 
 export default securityService;
-

@@ -55,6 +55,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     Optional<User> userOpt = userRepository.findById(userId);
                     if (userOpt.isPresent()) {
                         User user = userOpt.get();
+
+                        // Enforce Account Non-Locked & Enabled checks on every request
+                        if (user.isAccountLocked() || !user.isEnabled()) {
+                            log.warn("Blocked JWT request for locked/disabled user: {}", user.getUsername());
+                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                            response.setContentType("application/json");
+                            response.getWriter().write("{\"success\":false,\"message\":\"Account is temporarily locked or disabled due to security policy.\"}");
+                            return;
+                        }
+
                         if (tokenVersion != null && tokenVersion == user.getTokenVersion()) {
                             UsernamePasswordAuthenticationToken authToken =
                                     new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());

@@ -8,7 +8,7 @@ export const ceoProfile = {
   username: 'ceo_kothari',
   email: 'rl.kothari@kotharidistributors.com',
   mobile: '+91 98250 11999',
-  masterPin: '1234',
+  masterPin: '••••',
   inactivityTimeoutMinutes: 15,
   autoLockOnTabSwitch: true,
   publicRegistrationAllowed: false,

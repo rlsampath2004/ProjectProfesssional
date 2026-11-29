@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { InlineFieldError } from '../common/StateFeedback';
 
 export default function MarkSoldModal({ isOpen, onClose, onConfirm, listing }) {
   const [soldPrice, setSoldPrice] = useState(listing ? listing.expectedPrice || listing.askingPrice : 0);
@@ -6,11 +7,61 @@ export default function MarkSoldModal({ isOpen, onClose, onConfirm, listing }) {
   const [buyerPhone, setBuyerPhone] = useState('');
   const [paymentMode, setPaymentMode] = useState('UPI (GPay / PhonePe)');
   const [notes, setNotes] = useState('');
+  const [errors, setErrors] = useState({});
+
+  useEffect(() => {
+    if (listing) {
+      setSoldPrice(listing.expectedPrice || listing.askingPrice || 0);
+      const saved = localStorage.getItem('kd_draft_mark_sold');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (parsed.soldPrice) setSoldPrice(parsed.soldPrice);
+          if (parsed.buyerName) setBuyerName(parsed.buyerName);
+          if (parsed.buyerPhone) setBuyerPhone(parsed.buyerPhone);
+        } catch (e) {}
+      }
+    }
+    setErrors({});
+  }, [listing, isOpen]);
+
+  // Rule 8: Save before lock
+  useEffect(() => {
+    const handlePreLockSave = () => {
+      if (listing && (buyerName || soldPrice)) {
+        localStorage.setItem('kd_draft_mark_sold', JSON.stringify({
+          soldPrice,
+          buyerName,
+          buyerPhone,
+          paymentMode,
+          notes
+        }));
+        localStorage.setItem('kd_draft_work', 'true');
+      }
+    };
+    window.addEventListener('kd_save_draft_before_lock', handlePreLockSave);
+    return () => window.removeEventListener('kd_save_draft_before_lock', handlePreLockSave);
+  }, [soldPrice, buyerName, buyerPhone, paymentMode, notes, listing]);
 
   if (!isOpen || !listing) return null;
 
+  // Rule 9: Inline validation
+  const validate = () => {
+    const errs = {};
+    if (!soldPrice || Number(soldPrice) <= 0) {
+      errs.soldPrice = { message: 'Sold price must be greater than ₹0.', fix: 'Enter the finalized INR value received from the buyer.' };
+    }
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (!validate()) return;
+
+    localStorage.removeItem('kd_draft_mark_sold');
+    localStorage.removeItem('kd_draft_work');
+
     onConfirm({
       ...listing,
       status: 'Sold',
@@ -89,13 +140,18 @@ export default function MarkSoldModal({ isOpen, onClose, onConfirm, listing }) {
                   <span className="input-group-text" style={inputStyle}>₹</span>
                   <input 
                     type="number" 
-                    className="form-control text-success fs-5 fw-bold font-monospace" 
+                    className={`form-control text-success fs-5 fw-bold font-monospace ${errors.soldPrice ? 'kd-input-invalid' : ''}`}
                     style={inputStyle}
                     value={soldPrice}
-                    onChange={(e) => setSoldPrice(e.target.value)}
-                    required
+                    onChange={(e) => {
+                      setSoldPrice(e.target.value);
+                      if (errors.soldPrice) setErrors({ ...errors, soldPrice: null });
+                    }}
                   />
                 </div>
+                {errors.soldPrice && (
+                  <InlineFieldError error={errors.soldPrice.message} howToFix={errors.soldPrice.fix} />
+                )}
                 <div className="d-flex justify-content-between mt-1 font-monospace" style={{ fontSize: '11px' }}>
                   <span className="text-secondary">Delta vs Expected Floor:</span>
                   <span className={margin >= 0 ? 'text-success fw-bold' : 'text-danger fw-bold'}>

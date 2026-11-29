@@ -1,5 +1,4 @@
 import api from './api';
-import { initialAssets } from '../components/assets/AssetData';
 
 // Map frontend categories to backend AssetType enum
 export const mapCategoryToBackend = (category) => {
@@ -10,6 +9,11 @@ export const mapCategoryToBackend = (category) => {
     case 'Printers': return 'PRINTER';
     case 'SIM Cards': return 'SIM_CARD';
     case 'Servers': return 'SERVER';
+    case 'Network':
+    case 'Network Equipment': return 'NETWORK_EQUIPMENT';
+    case 'Tablets': return 'TABLET';
+    case 'Smartphones': return 'SMARTPHONE';
+    case 'Accessories': return 'ACCESSORY';
     default: return 'OTHER';
   }
 };
@@ -23,6 +27,10 @@ export const mapBackendToCategory = (type) => {
     case 'PRINTER': return 'Printers';
     case 'SIM_CARD': return 'SIM Cards';
     case 'SERVER': return 'Servers';
+    case 'NETWORK_EQUIPMENT': return 'Network Equipment';
+    case 'TABLET': return 'Tablets';
+    case 'SMARTPHONE': return 'Smartphones';
+    case 'ACCESSORY': return 'Accessories';
     default: return 'Accessories';
   }
 };
@@ -36,6 +44,7 @@ export const mapStatusToBackend = (status) => {
     case 'Under Maintenance': return 'MAINTENANCE';
     case 'Sold (OLX)': return 'SALVAGE_OLX';
     case 'Scrapped': return 'SCRAPPED';
+    case 'Disposed': return 'DISPOSED';
     default: return 'IN_STORE';
   }
 };
@@ -48,6 +57,7 @@ export const mapBackendToStatus = (status) => {
     case 'MAINTENANCE': return 'Under Maintenance';
     case 'SALVAGE_OLX': return 'Sold (OLX)';
     case 'SCRAPPED': return 'Scrapped';
+    case 'DISPOSED': return 'Disposed';
     default: return 'Available';
   }
 };
@@ -65,7 +75,7 @@ export const transformBackendAsset = (dto) => {
     condition: dto.condition || 'Good',
     assignedTo: dto.assignedEmployeeName || 'Unassigned (Pool)',
     assignedEmployeeId: dto.assignedEmployeeId,
-    purchaseDate: dto.purchaseDate || new Date().toISOString().split('T')[0],
+    purchaseDate: dto.purchaseDate || '',
     value: Number(dto.purchaseCost) || 0,
     specs: dto.notes || `${dto.brand || ''} ${dto.model || ''}`.trim() || 'Standard Office Configuration',
   };
@@ -73,99 +83,74 @@ export const transformBackendAsset = (dto) => {
 
 // Transform frontend UI object to backend request DTO
 export const transformFrontendAsset = (asset) => {
+  const parts = (asset.name || '').trim().split(' ');
+  const brand = parts[0] || 'Generic';
+  const model = parts.slice(1).join(' ') || 'Standard';
+
   return {
     assetTag: asset.id,
     name: asset.name,
     type: mapCategoryToBackend(asset.category),
     serialNumber: asset.serial,
-    brand: asset.name.split(' ')[0] || 'Generic',
-    model: asset.name.split(' ').slice(1).join(' ') || 'Standard',
-    purchaseDate: asset.purchaseDate,
+    brand,
+    model,
+    purchaseDate: asset.purchaseDate || null,
     purchaseCost: Number(asset.value) || 0,
     status: mapStatusToBackend(asset.status),
     condition: asset.condition || 'Good',
     location: asset.location || 'Head Office - Marine Lines',
     assignedEmployeeName: asset.assignedTo !== 'Unassigned (Pool)' ? asset.assignedTo : null,
-    notes: asset.specs,
+    notes: asset.specs || '',
   };
 };
 
 export const assetService = {
-  // Fetch assets from backend with graceful local fallback
+  // Fetch assets exclusively from backend database
   async getAssets(params = {}) {
-    try {
-      const response = await api.get('/api/assets', { params });
-      const pageData = response.data?.data;
-      if (pageData && Array.isArray(pageData.content)) {
-        return pageData.content.map(transformBackendAsset);
-      }
-      if (Array.isArray(pageData)) {
-        return pageData.map(transformBackendAsset);
-      }
-      return [];
-    } catch (err) {
-      console.warn('[AssetService] Backend unavailable, using cached assets:', err.message);
-      return initialAssets;
+    const response = await api.get('/api/assets', { params });
+    const pageData = response.data?.data;
+    if (pageData && Array.isArray(pageData.content)) {
+      return pageData.content.map(transformBackendAsset);
     }
+    if (Array.isArray(pageData)) {
+      return pageData.map(transformBackendAsset);
+    }
+    return [];
   },
 
   // Create an asset on backend
   async createAsset(assetData) {
-    try {
-      const dto = transformFrontendAsset(assetData);
-      const response = await api.post('/api/assets', dto);
-      return transformBackendAsset(response.data?.data);
-    } catch (err) {
-      console.warn('[AssetService] Backend create failed, saving locally:', err.message);
-      return assetData;
-    }
+    const dto = transformFrontendAsset(assetData);
+    const response = await api.post('/api/assets', dto);
+    return transformBackendAsset(response.data?.data);
   },
 
   // Update asset on backend
   async updateAsset(id, assetData) {
-    try {
-      const dto = transformFrontendAsset(assetData);
-      const response = await api.put(`/api/assets/${assetData.backendId || id}`, dto);
-      return transformBackendAsset(response.data?.data);
-    } catch (err) {
-      console.warn('[AssetService] Backend update failed, updating locally:', err.message);
-      return assetData;
-    }
+    const dto = transformFrontendAsset(assetData);
+    const response = await api.put(`/api/assets/${assetData.backendId || id}`, dto);
+    return transformBackendAsset(response.data?.data);
   },
 
   // Delete asset
   async deleteAsset(id, backendId) {
-    try {
-      await api.delete(`/api/assets/${backendId || id}`);
-      return true;
-    } catch (err) {
-      console.warn('[AssetService] Backend delete failed, deleting locally:', err.message);
-      return true;
-    }
+    await api.delete(`/api/assets/${backendId || id}`);
+    return true;
   },
 
   // Update status transition
   async updateStatus(id, backendId, newStatus, reason = 'Status changed via dashboard') {
-    try {
-      const response = await api.patch(`/api/assets/${backendId || id}/status`, {
-        newStatus: mapStatusToBackend(newStatus),
-        reason,
-      });
-      return transformBackendAsset(response.data?.data);
-    } catch (err) {
-      console.warn('[AssetService] Backend status update failed:', err.message);
-      return null;
-    }
+    const response = await api.patch(`/api/assets/${backendId || id}/status`, {
+      newStatus: mapStatusToBackend(newStatus),
+      reason,
+    });
+    return transformBackendAsset(response.data?.data);
   },
 
   // Fetch WDV Depreciation from backend
   async getDepreciation(backendId) {
-    try {
-      const response = await api.get(`/api/assets/${backendId}/depreciation`);
-      return response.data?.data;
-    } catch (err) {
-      return null;
-    }
+    const response = await api.get(`/api/assets/${backendId}/depreciation`);
+    return response.data?.data;
   },
 };
 

@@ -7,7 +7,7 @@ spring:
   application:
     name: kothari-dashboard-backend
   profiles:
-    active: dev
+    active: ${SPRING_PROFILES_ACTIVE:mysql}
   threads:
     virtual:
       enabled: true # Enable Java 21 Project Loom lightweight virtual threads for high concurrency
@@ -51,6 +51,29 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+
+# --- MySQL Database Profile (Persistent Production/Local Storage) ---
+---
+spring:
+  config:
+    activate:
+      on-profile: mysql
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/kothari_asset_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD:Passwordis2520}
+    driverClassName: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 3
+      idle-timeout: 300000
+      max-lifetime: 600000
+      connection-timeout: 20000
+  jpa:
+    database-platform: org.hibernate.dialect.MySQLDialect
+    hibernate:
+      ddl-auto: update
+    show-sql: false
 
 # --- Development Profile (H2 In-Memory) ---
 ---

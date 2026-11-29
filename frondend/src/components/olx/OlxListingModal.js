@@ -1,42 +1,77 @@
-import React, { useState } from 'react';
-import { availableDecommissionedAssets } from './OlxData';
+import React, { useState, useEffect } from 'react';
+import { InlineFieldError } from '../common/StateFeedback';
 
-export default function OlxListingModal({ isOpen, onClose, onSave, editingItem }) {
-  const [formData, setFormData] = useState(
-    editingItem || {
-      assetTag: 'KD-LAP-010',
-      title: 'Dell Latitude 3490 - Core i5 8th Gen / 8GB / 256GB SSD',
-      category: 'Laptops',
-      brand: 'Dell',
-      model: 'Latitude 3490',
-      serialNumber: 'DLL-LAT-3490-22',
-      condition: 'Used - Good',
-      askingPrice: 19500,
-      expectedPrice: 18000,
-      olxUrl: 'https://www.olx.in/item/dell-latitude-3490-i5-8th-gen-iid-1759492100',
-      olxAdId: '1759492100',
-      location: 'Surat Central Warehouse',
-      status: 'Active',
-      notes: 'Clean chassis, battery life 3+ hours, original charger provided.'
+const BLANK_FORM = {
+  assetTag: '',
+  title: '',
+  category: 'Laptops',
+  brand: '',
+  model: '',
+  serialNumber: '',
+  condition: 'Used - Good',
+  askingPrice: '',
+  expectedPrice: '',
+  olxUrl: '',
+  olxAdId: '',
+  location: 'Surat Central Warehouse',
+  status: 'Active',
+  notes: ''
+};
+
+export default function OlxListingModal({ isOpen, onClose, onSave, editingItem, availableAssets = [] }) {
+  const [formData, setFormData] = useState(editingItem || BLANK_FORM);
+  const [errors, setErrors] = useState({});
+
+  // Rule 8: Restore draft if saved
+  useEffect(() => {
+    if (editingItem) {
+      setFormData(editingItem);
+    } else {
+      const saved = localStorage.getItem('kd_draft_olx_listing');
+      if (saved) {
+        try {
+          setFormData(JSON.parse(saved));
+        } catch (e) {
+          setFormData(BLANK_FORM);
+        }
+      } else {
+        setFormData(BLANK_FORM);
+      }
     }
-  );
+    setErrors({});
+  }, [editingItem, isOpen]);
+
+  // Rule 8: Auto-save before lock
+  useEffect(() => {
+    const handlePreLockSave = () => {
+      if (!editingItem && formData.title) {
+        localStorage.setItem('kd_draft_olx_listing', JSON.stringify(formData));
+        localStorage.setItem('kd_draft_work', 'true');
+      }
+    };
+    window.addEventListener('kd_save_draft_before_lock', handlePreLockSave);
+    return () => window.removeEventListener('kd_save_draft_before_lock', handlePreLockSave);
+  }, [formData, editingItem]);
 
   if (!isOpen) return null;
 
   const handleAssetSelect = (e) => {
     const tag = e.target.value;
-    const found = availableDecommissionedAssets.find(a => a.assetTag === tag);
+    const found = availableAssets.find(a => (a.assetTag || a.id) === tag);
     if (found) {
+      const estVal = Number(found.value || found.purchaseCost || 0);
       setFormData({
         ...formData,
-        assetTag: found.assetTag,
+        assetId: found.backendId || found.id,
+        assetTag: found.assetTag || found.id,
         title: `${found.name} (Surplus Commercial Fleet)`,
-        category: found.category,
-        serialNumber: found.serial,
-        askingPrice: Math.round(found.estValue * 1.15),
-        expectedPrice: found.estValue,
-        olxUrl: `https://www.olx.in/item/kothari-distributors-${found.assetTag.toLowerCase()}-iid-1759${Math.floor(100000 + Math.random() * 900000)}`
+        category: found.category || 'Laptops',
+        serialNumber: found.serial || found.serialNumber || '',
+        askingPrice: estVal > 0 ? Math.round(estVal * 1.15) : '',
+        expectedPrice: estVal > 0 ? estVal : '',
+        olxUrl: `https://www.olx.in/item/kothari-distributors-${(found.assetTag || found.id).toLowerCase()}`
       });
+      if (errors.title) setErrors({ ...errors, title: null });
     }
   };
 
@@ -48,10 +83,31 @@ export default function OlxListingModal({ isOpen, onClose, onSave, editingItem }
     });
   };
 
+  // Rule 9: Inline validation with how to fix
+  const validate = () => {
+    const errs = {};
+    if (!formData.title?.trim()) {
+      errs.title = { message: 'OLX listing title cannot be empty.', fix: 'Include model, processor, and RAM (e.g. Dell Latitude 3490 Core i5 8GB).' };
+    }
+    if (!formData.askingPrice || Number(formData.askingPrice) <= 0) {
+      errs.askingPrice = { message: 'Public asking price must be greater than ₹0.', fix: 'Enter the public advertised price in INR (e.g. 19500).' };
+    }
+    if (!formData.expectedPrice || Number(formData.expectedPrice) <= 0) {
+      errs.expectedPrice = { message: 'Expected floor price is required.', fix: 'Enter the lowest acceptable margin floor for business break-even.' };
+    } else if (Number(formData.expectedPrice) > Number(formData.askingPrice)) {
+      errs.expectedPrice = { message: 'Expected floor cannot exceed public asking price.', fix: 'Lower the floor price or raise the public asking price.' };
+    }
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!formData.title || !formData.askingPrice) return;
+    if (!validate()) return;
     
+    localStorage.removeItem('kd_draft_olx_listing');
+    localStorage.removeItem('kd_draft_work');
+
     onSave({
       ...formData,
       id: editingItem ? editingItem.id : `OLX-00${Math.floor(10 + Math.random() * 90)}`,
@@ -128,11 +184,15 @@ export default function OlxListingModal({ isOpen, onClose, onSave, editingItem }
                     defaultValue=""
                   >
                     <option value="" disabled>-- Select a retired device ready for resale --</option>
-                    {availableDecommissionedAssets.map(asset => (
-                      <option key={asset.assetTag} value={asset.assetTag}>
-                        [{asset.assetTag}] {asset.name} (SN: {asset.serial}) — Est. ₹{asset.estValue.toLocaleString('en-IN')}
-                      </option>
-                    ))}
+                    {availableAssets.length === 0 ? (
+                      <option value="" disabled>No decommissioned assets currently awaiting resale</option>
+                    ) : (
+                      availableAssets.map(asset => (
+                        <option key={asset.assetTag || asset.id} value={asset.assetTag || asset.id}>
+                          [{asset.assetTag || asset.id}] {asset.name} (SN: {asset.serial || asset.serialNumber})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               )}
@@ -153,12 +213,17 @@ export default function OlxListingModal({ isOpen, onClose, onSave, editingItem }
                   </div>
                   <input 
                     type="text" 
-                    className="form-control small" 
+                    className={`form-control small ${errors.title ? 'kd-input-invalid' : ''}`}
                     style={inputStyle}
                     value={formData.title}
-                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                    required
+                    onChange={(e) => {
+                      setFormData({ ...formData, title: e.target.value });
+                      if (errors.title) setErrors({ ...errors, title: null });
+                    }}
                   />
+                  {errors.title && (
+                    <InlineFieldError error={errors.title.message} howToFix={errors.title.fix} />
+                  )}
                 </div>
 
                 {/* Category & Serial */}
@@ -209,16 +274,22 @@ export default function OlxListingModal({ isOpen, onClose, onSave, editingItem }
                     <span className="input-group-text" style={inputStyle}>₹</span>
                     <input 
                       type="number" 
-                      className="form-control fw-bold" 
+                      className={`form-control fw-bold ${errors.askingPrice ? 'kd-input-invalid' : ''}`}
                       style={inputStyle}
                       value={formData.askingPrice}
-                      onChange={(e) => setFormData({ ...formData, askingPrice: Number(e.target.value) })}
-                      required
+                      onChange={(e) => {
+                        setFormData({ ...formData, askingPrice: Number(e.target.value) });
+                        if (errors.askingPrice) setErrors({ ...errors, askingPrice: null });
+                      }}
                     />
                   </div>
-                  <div className="form-text text-secondary" style={{ fontSize: '11px' }}>
-                    Visible on OLX ad listing
-                  </div>
+                  {errors.askingPrice ? (
+                    <InlineFieldError error={errors.askingPrice.message} howToFix={errors.askingPrice.fix} />
+                  ) : (
+                    <div className="form-text text-secondary" style={{ fontSize: '11px' }}>
+                      Visible on OLX ad listing
+                    </div>
+                  )}
                 </div>
 
                 <div className="col-md-6">
@@ -229,16 +300,22 @@ export default function OlxListingModal({ isOpen, onClose, onSave, editingItem }
                     <span className="input-group-text" style={inputStyle}>₹</span>
                     <input 
                       type="number" 
-                      className="form-control fw-bold" 
+                      className={`form-control fw-bold ${errors.expectedPrice ? 'kd-input-invalid' : ''}`}
                       style={inputStyle}
                       value={formData.expectedPrice}
-                      onChange={(e) => setFormData({ ...formData, expectedPrice: Number(e.target.value) })}
-                      required
+                      onChange={(e) => {
+                        setFormData({ ...formData, expectedPrice: Number(e.target.value) });
+                        if (errors.expectedPrice) setErrors({ ...errors, expectedPrice: null });
+                      }}
                     />
                   </div>
-                  <div className="form-text text-secondary" style={{ fontSize: '11px' }}>
-                    Lowest acceptable bargaining floor for CEO approval
-                  </div>
+                  {errors.expectedPrice ? (
+                    <InlineFieldError error={errors.expectedPrice.message} howToFix={errors.expectedPrice.fix} />
+                  ) : (
+                    <div className="form-text text-secondary" style={{ fontSize: '11px' }}>
+                      Lowest acceptable bargaining floor for CEO approval
+                    </div>
+                  )}
                 </div>
 
                 {/* OLX URL */}

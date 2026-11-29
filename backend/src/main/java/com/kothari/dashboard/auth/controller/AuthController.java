@@ -38,7 +38,7 @@ public class AuthController {
         String userAgent = httpRequest.getHeader("User-Agent");
 
         Pair<LoginResponse, String> result = authService.login(request, ip, userAgent);
-        if (result.getSecond() != null) {
+        if (result.getSecond() != null && !result.getSecond().isBlank()) {
             setRefreshCookie(httpResponse, result.getSecond());
         }
 
@@ -62,6 +62,9 @@ public class AuthController {
 
     @PostMapping("/mfa/setup")
     public ResponseEntity<ApiResponse<MfaSetupResponse>> setupMfa(@AuthenticationPrincipal User currentUser) {
+        if (currentUser == null) {
+            return ResponseEntity.status(401).body(ApiResponse.error("User is not authenticated. Please log in again."));
+        }
         MfaSetupResponse response = authService.setupMfa(currentUser.getId());
         return ResponseEntity.ok(ApiResponse.ok("MFA setup generated", response));
     }
@@ -70,6 +73,10 @@ public class AuthController {
     public ResponseEntity<ApiResponse<Void>> confirmMfa(
             @AuthenticationPrincipal User currentUser,
             @RequestParam String code) {
+
+        if (currentUser == null) {
+            return ResponseEntity.status(401).body(ApiResponse.error("User is not authenticated. Please log in again."));
+        }
 
         authService.confirmMfaSetup(currentUser.getId(), code);
         return ResponseEntity.ok(ApiResponse.ok("MFA successfully confirmed and enabled", null));
@@ -109,9 +116,11 @@ public class AuthController {
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
 
-        String ip = getClientIp(httpRequest);
-        authService.logoutAllDevices(currentUser.getId(), ip);
         clearRefreshCookie(httpResponse);
+        if (currentUser != null) {
+            String ip = getClientIp(httpRequest);
+            authService.logoutAllDevices(currentUser.getId(), ip);
+        }
 
         return ResponseEntity.ok(ApiResponse.ok("All active sessions terminated immediately", null));
     }
@@ -121,16 +130,45 @@ public class AuthController {
             @AuthenticationPrincipal User currentUser,
             @Valid @RequestBody ChangePasswordRequest request) {
 
+        if (currentUser == null) {
+            return ResponseEntity.status(401).body(ApiResponse.error("User is not authenticated. Please log in again."));
+        }
+
         authService.changePassword(currentUser.getId(), request);
         return ResponseEntity.ok(ApiResponse.ok("Password changed successfully. All sessions revoked.", null));
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<ApiResponse<Void>> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest) {
+
+        String ip = getClientIp(httpRequest);
+        String userAgent = httpRequest.getHeader("User-Agent");
+
+        authService.requestPasswordReset(request, ip, userAgent);
+        // OWASP best practice: Always return generic reassurance to avoid account enumeration
+        return ResponseEntity.ok(ApiResponse.ok("If an account with that identifier exists, password reset instructions have been issued.", null));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request,
+            HttpServletRequest httpRequest) {
+
+        String ip = getClientIp(httpRequest);
+        String userAgent = httpRequest.getHeader("User-Agent");
+
+        authService.resetPassword(request, ip, userAgent);
+        return ResponseEntity.ok(ApiResponse.ok("Password has been reset successfully. You may now log in with your new credentials.", null));
     }
 
     private void setRefreshCookie(HttpServletResponse response, String refreshToken) {
         ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, refreshToken)
                 .httpOnly(true)
                 .secure(cookieSecure)
-                .sameSite("Strict")
-                .path("/api/auth")
+                .sameSite(cookieSecure ? "None" : "Lax")
+                .path("/")
                 .maxAge(7 * 24 * 60 * 60)
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
@@ -140,8 +178,8 @@ public class AuthController {
         ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
                 .httpOnly(true)
                 .secure(cookieSecure)
-                .sameSite("Strict")
-                .path("/api/auth")
+                .sameSite(cookieSecure ? "None" : "Lax")
+                .path("/")
                 .maxAge(0)
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());

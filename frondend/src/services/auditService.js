@@ -1,5 +1,4 @@
 import api from './api';
-import { initialAuditSessions, initialDiscrepancies } from '../components/audit/AuditData';
 
 export const transformBackendSession = (dto) => {
   return {
@@ -34,7 +33,7 @@ export const transformBackendDiscrepancy = (dto) => {
               dto.severity === 'LOW' ? 'Low' : 'Medium',
     issue: dto.issue,
     reportedBy: dto.reportedBy || 'Auditor',
-    reportDate: dto.reportDate || new Date().toISOString().split('T')[0],
+    reportDate: dto.reportDate || '',
     status: dto.status === 'RESOLVED' ? 'Resolved' :
             dto.status === 'PENDING_REPLACEMENT' ? 'Pending Replacement' : 'Investigating',
     actionRequired: dto.actionRequired || 'Inspection pending',
@@ -42,123 +41,84 @@ export const transformBackendDiscrepancy = (dto) => {
 };
 
 export const auditService = {
+  // Fetch audit sessions exclusively from backend database
   async getAuditSessions(params = {}) {
-    try {
-      const response = await api.get('/api/audit/sessions', { params });
-      const pageData = response.data?.data;
-      if (pageData && Array.isArray(pageData.content)) {
-        return pageData.content.map(transformBackendSession);
-      }
-      if (Array.isArray(pageData)) {
-        return pageData.map(transformBackendSession);
-      }
-      return [];
-    } catch (err) {
-      console.warn('[AuditService] Backend unavailable, using cached sessions:', err.message);
-      return initialAuditSessions;
+    const response = await api.get('/api/audit/sessions', { params });
+    const pageData = response.data?.data;
+    if (pageData && Array.isArray(pageData.content)) {
+      return pageData.content.map(transformBackendSession);
     }
+    if (Array.isArray(pageData)) {
+      return pageData.map(transformBackendSession);
+    }
+    return [];
   },
 
   async createAuditSession(sessionData) {
-    try {
-      const payload = {
-        sessionCode: sessionData.id,
-        title: sessionData.title,
-        branchLocation: sessionData.branch,
-        auditorName: sessionData.auditor,
-        startDate: sessionData.startDate,
-        targetDate: sessionData.targetDate,
-      };
-      const response = await api.post('/api/audit/sessions', payload);
-      return transformBackendSession(response.data?.data);
-    } catch (err) {
-      console.warn('[AuditService] Backend create session failed:', err.message);
-      return sessionData;
-    }
+    const payload = {
+      sessionCode: sessionData.id,
+      title: sessionData.title,
+      branchLocation: sessionData.branch,
+      auditorName: sessionData.auditor,
+      startDate: sessionData.startDate,
+      targetDate: sessionData.targetDate,
+    };
+    const response = await api.post('/api/audit/sessions', payload);
+    return transformBackendSession(response.data?.data);
   },
 
   async scanItem(backendSessionId, barcodeOrSerial, actualLocation) {
-    try {
-      const response = await api.post(`/api/audit/sessions/${backendSessionId}/scan`, {
-        barcodeOrSerial,
-        actualLocation,
-      });
-      return response.data?.data;
-    } catch (err) {
-      console.warn('[AuditService] Scan item failed:', err.message);
-      return null;
-    }
+    const response = await api.post(`/api/audit/sessions/${backendSessionId}/scan`, {
+      barcodeOrSerial,
+      actualLocation,
+    });
+    return response.data?.data;
   },
 
   async certifyAuditSession(backendSessionId) {
-    try {
-      const response = await api.post(`/api/audit/sessions/${backendSessionId}/certify`);
-      return transformBackendSession(response.data?.data);
-    } catch (err) {
-      console.warn('[AuditService] Certify failed:', err.message);
-      return null;
-    }
+    const response = await api.post(`/api/audit/sessions/${backendSessionId}/certify`);
+    return transformBackendSession(response.data?.data);
   },
 
   async getCertificate(backendSessionId) {
-    try {
-      const response = await api.get(`/api/audit/sessions/${backendSessionId}/certificate`);
-      return response.data?.data;
-    } catch (err) {
-      console.warn('[AuditService] Certificate fetch failed:', err.message);
-      return null;
-    }
+    const response = await api.get(`/api/audit/sessions/${backendSessionId}/certificate`);
+    return response.data?.data;
   },
 
+  // Fetch discrepancies exclusively from backend database
   async getDiscrepancies(params = {}) {
-    try {
-      const response = await api.get('/api/audit/discrepancies', { params });
-      const pageData = response.data?.data;
-      if (pageData && Array.isArray(pageData.content)) {
-        return pageData.content.map(transformBackendDiscrepancy);
-      }
-      if (Array.isArray(pageData)) {
-        return pageData.map(transformBackendDiscrepancy);
-      }
-      return [];
-    } catch (err) {
-      console.warn('[AuditService] Backend unavailable, using cached discrepancies:', err.message);
-      return initialDiscrepancies;
+    const response = await api.get('/api/audit/discrepancies', { params });
+    const pageData = response.data?.data;
+    if (pageData && Array.isArray(pageData.content)) {
+      return pageData.content.map(transformBackendDiscrepancy);
     }
+    if (Array.isArray(pageData)) {
+      return pageData.map(transformBackendDiscrepancy);
+    }
+    return [];
   },
 
   async createDiscrepancy(discData) {
-    try {
-      const payload = {
-        assetTag: discData.assetId,
-        assetName: discData.assetName,
-        serialNumber: discData.serial,
-        branchLocation: discData.branch,
-        severity: (discData.severity || 'MEDIUM').toUpperCase(),
-        issue: discData.issue,
-        reportedBy: discData.reportedBy,
-        actionRequired: discData.actionRequired,
-      };
-      const response = await api.post('/api/audit/discrepancies', payload);
-      return transformBackendDiscrepancy(response.data?.data);
-    } catch (err) {
-      console.warn('[AuditService] Create discrepancy failed:', err.message);
-      return discData;
-    }
+    const payload = {
+      assetTag: discData.assetId,
+      assetName: discData.assetName,
+      serialNumber: discData.serial,
+      branchLocation: discData.branch,
+      severity: (discData.severity || 'MEDIUM').toUpperCase(),
+      issue: discData.issue,
+      reportedBy: discData.reportedBy,
+      actionRequired: discData.actionRequired,
+    };
+    const response = await api.post('/api/audit/discrepancies', payload);
+    return transformBackendDiscrepancy(response.data?.data);
   },
 
   async resolveDiscrepancy(backendId, remarks) {
-    try {
-      const response = await api.patch(`/api/audit/discrepancies/${backendId}/resolve`, null, {
-        params: { remarks },
-      });
-      return transformBackendDiscrepancy(response.data?.data);
-    } catch (err) {
-      console.warn('[AuditService] Resolve discrepancy failed:', err.message);
-      return null;
-    }
+    const response = await api.patch(`/api/audit/discrepancies/${backendId}/resolve`, null, {
+      params: { remarks },
+    });
+    return transformBackendDiscrepancy(response.data?.data);
   },
 };
 
 export default auditService;
-

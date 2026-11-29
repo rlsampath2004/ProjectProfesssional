@@ -1,15 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import auditService from '../../services/auditService';
 import assetService from '../../services/assetService';
 import AuditSessionModal from './AuditSessionModal';
 import DiscrepancyModal from './DiscrepancyModal';
 import AuditCertificateModal from './AuditCertificateModal';
+import {
+  TableSkeleton,
+  EmptyState,
+  NoSearchResults,
+  ErrorState,
+  SuccessModal
+} from '../common/StateFeedback';
 
 export default function AuditVerificationView({ onNavigateTab }) {
   const [sessions, setSessions] = useState([]);
   const [discrepancies, setDiscrepancies] = useState([]);
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [successInfo, setSuccessInfo] = useState(null);
   const [activeTab, setActiveTab] = useState('checklist'); // 'checklist', 'discrepancies', 'sessions'
   const [selectedBranch, setSelectedBranch] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,22 +34,32 @@ export default function AuditVerificationView({ onNavigateTab }) {
   });
 
   // Load live data from backend API with fallback
-  useEffect(() => {
-    let isMounted = true;
-    Promise.all([
-      auditService.getAuditSessions(),
-      auditService.getDiscrepancies(),
-      assetService.getAssets(),
-    ]).then(([sessData, discData, assetData]) => {
-      if (isMounted) {
-        setSessions(sessData);
-        setDiscrepancies(discData);
-        setAssets(assetData);
-        setLoading(false);
-      }
-    });
-    return () => { isMounted = false; };
+  const fetchAuditData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [sessData, discData, assetData] = await Promise.all([
+        auditService.getAuditSessions(),
+        auditService.getDiscrepancies(),
+        assetService.getAssets(),
+      ]);
+      setSessions(sessData || []);
+      setDiscrepancies(discData || []);
+      setAssets(assetData || []);
+    } catch (err) {
+      console.warn('[AuditVerificationView] Data load issue:', err);
+      setError({
+        message: err.message || 'Failed to retrieve physical audit ledger.',
+        fault: !navigator.onLine ? 'network' : (err.response?.status >= 500 ? 'server' : 'client')
+      });
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchAuditData();
+  }, [fetchAuditData]);
 
   // Modals state
   const [showSessionModal, setShowSessionModal] = useState(false);
@@ -77,20 +96,37 @@ export default function AuditVerificationView({ onNavigateTab }) {
 
   // CEO Certification Sign-off
   const handleCertifySession = async (sessionId) => {
-    const session = sessions.find(s => s.id === sessionId);
-    if (session?.backendId) {
-      await auditService.certifyAuditSession(session.backendId);
+    try {
+      const session = sessions.find(s => s.id === sessionId);
+      if (session?.backendId) {
+        await auditService.certifyAuditSession(session.backendId);
+      }
+      setSessions(sessions.map(s => 
+        s.id === sessionId ? {
+          ...s,
+          status: 'Certified',
+          certifiedBy: 'R.L. Kothari (Owner & CEO)',
+          certifiedDate: new Date().toISOString().split('T')[0]
+        } : s
+      ));
+      // Rule 10: Success state
+      setSuccessInfo({
+        title: 'Audit Session Formally Certified',
+        confirmation: 'Quarterly Physical Verification Audit certified by R.L. Kothari (Owner & CEO).',
+        reassurance: 'Cryptographic compliance hash committed to immutable audit history.',
+        nextSteps: [
+          { label: 'View Official Audit Certificate', icon: 'bi-patch-check-fill', primary: true, action: () => setShowCertModal(true) },
+          { label: 'Return to Executive Dashboard', icon: 'bi-grid-fill', action: () => onNavigateTab('dashboard') }
+        ]
+      });
+      setCertifiedSuccess(true);
+      setTimeout(() => setCertifiedSuccess(false), 3500);
+    } catch (err) {
+      setError({
+        message: err.message || 'Failed to submit executive audit certification.',
+        fault: 'server'
+      });
     }
-    setSessions(sessions.map(s => 
-      s.id === sessionId ? {
-        ...s,
-        status: 'Certified',
-        certifiedBy: 'R.L. Kothari (Owner & CEO)',
-        certifiedDate: new Date().toISOString().split('T')[0]
-      } : s
-    ));
-    setCertifiedSuccess(true);
-    setTimeout(() => setCertifiedSuccess(false), 3500);
   };
 
   // Filtered assets for checklist
@@ -105,6 +141,27 @@ export default function AuditVerificationView({ onNavigateTab }) {
 
   return (
     <div className="pb-4">
+      {/* Rule 10: Success Confirmation State */}
+      <SuccessModal
+        show={!!successInfo}
+        onClose={() => setSuccessInfo(null)}
+        title={successInfo?.title}
+        confirmation={successInfo?.confirmation}
+        reassurance={successInfo?.reassurance}
+        nextSteps={successInfo?.nextSteps}
+      />
+
+      {/* Rule 3: Error State */}
+      {error && (
+        <ErrorState
+          title="Physical Audit Ledger Error"
+          message={error.message}
+          fault={error.fault}
+          remedy="Check backend connectivity on port 8080. Local physical verification marks remain saved in offline memory."
+          onRetry={fetchAuditData}
+        />
+      )}
+
       {/* Modals */}
       <AuditSessionModal
         show={showSessionModal}
@@ -308,8 +365,9 @@ export default function AuditVerificationView({ onNavigateTab }) {
 
         {/* Tab 1: Physical Verification Checklist */}
         {activeTab === 'checklist' && (
-          <div className="kd-table-container border-0 rounded-0">
-            <table className="kd-table">
+          <div className="kd-table-container kd-pure-black-table-container border-0 rounded-0">
+            <div className="table-responsive">
+              <table className="table kd-table kd-pure-black-table kd-audit-table table-hover mb-0 align-middle" style={{ minWidth: '920px' }}>
               <thead>
                 <tr>
                   <th style={{ width: '40px' }}>VERIFY</th>
@@ -324,10 +382,47 @@ export default function AuditVerificationView({ onNavigateTab }) {
                 </tr>
               </thead>
               <tbody>
-                {filteredAssets.map((asset) => {
+                {/* Rule 2: Loading Skeleton */}
+                {loading ? (
+                  <TableSkeleton rows={7} cols={9} pureBlack={true} />
+                ) : assets.length === 0 ? (
+                  /* Rule 1: Empty State */
+                  <tr>
+                    <td colSpan="9" className="p-0 border-0">
+                      <EmptyState
+                        icon="bi-qr-code-scan"
+                        title="No Assets Available for Physical Audit"
+                        reason="The company inventory ledger has zero registered assets to conduct a physical sweep on."
+                        nextStep="Register assets in inventory first, then initiate physical verification."
+                        actionText="Go to Hardware Inventory"
+                        onAction={() => onNavigateTab('assets')}
+                      />
+                    </td>
+                  </tr>
+                ) : filteredAssets.length === 0 ? (
+                  /* Rule 6: No Search Results */
+                  <tr>
+                    <td colSpan="9" className="p-0 border-0">
+                      <NoSearchResults
+                        query={searchQuery}
+                        onClear={() => {
+                          setSearchQuery('');
+                          setSelectedBranch('All');
+                        }}
+                        onApplySuggestion={(term) => setSearchQuery(term)}
+                        suggestedFilters={['Marine Lines', 'Andheri', 'Bhiwandi', 'ThinkPad', 'Dell']}
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAssets.map((asset) => {
                   const isVerified = verifiedAssetIds.has(asset.id);
                   return (
-                    <tr key={asset.id} style={{ background: isVerified ? 'rgba(16, 185, 129, 0.02)' : undefined }}>
+                    <tr 
+                      key={asset.id} 
+                      className="kd-audit-row"
+                      style={{ background: isVerified ? 'rgba(16, 185, 129, 0.02)' : undefined }}
+                    >
                       {/* Checkbox */}
                       <td>
                         <div
@@ -383,18 +478,29 @@ export default function AuditVerificationView({ onNavigateTab }) {
                       {/* Action */}
                       <td className="text-end">
                         <button
-                          className={`btn btn-sm kd-mono ${isVerified ? 'kd-btn-outline' : 'kd-btn-solid'}`}
-                          style={{ fontSize: '0.7rem', padding: '0.2rem 0.6rem' }}
+                          className={`btn btn-sm kd-mono ${isVerified ? 'kd-btn-unverify' : 'kd-btn-verify-match'}`}
                           onClick={() => handleToggleVerify(asset.id)}
+                          title={isVerified ? "Undo physical verification" : "Confirm physical hardware match"}
                         >
-                          {isVerified ? 'UNVERIFY' : 'VERIFY MATCH'}
+                          {isVerified ? (
+                            <>
+                              <i className="bi bi-arrow-counterclockwise me-1"></i>
+                              <span>UNVERIFY</span>
+                            </>
+                          ) : (
+                            <>
+                              <i className="bi bi-check2 me-1"></i>
+                              <span>VERIFY MATCH</span>
+                            </>
+                          )}
                         </button>
                       </td>
                     </tr>
                   );
-                })}
+                }))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 

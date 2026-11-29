@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import allocationService from '../../services/allocationService';
 import employeeService from '../../services/employeeService';
 import assetService from '../../services/assetService';
@@ -6,33 +6,52 @@ import AllocationModal from './AllocationModal';
 import ReturnAssetModal from './ReturnAssetModal';
 import EmployeeDossierModal from './EmployeeDossierModal';
 import HandoverReceiptModal from './HandoverReceiptModal';
+import {
+  TableSkeleton,
+  EmptyState,
+  NoSearchResults,
+  ErrorState,
+  SuccessModal
+} from '../common/StateFeedback';
 
 export default function EmployeeAllocationView({ onNavigateTab }) {
   const [allocations, setAllocations] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [availableAssets, setAvailableAssets] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [successInfo, setSuccessInfo] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState('All');
   const [activeViewMode, setActiveViewMode] = useState('records'); // 'records' or 'employees'
 
   // Load from backend API with fallback
-  useEffect(() => {
-    let isMounted = true;
-    Promise.all([
-      allocationService.getAllocations(),
-      employeeService.getEmployees(),
-      assetService.getAssets(),
-    ]).then(([allocData, empData, assetData]) => {
-      if (isMounted) {
-        setAllocations(allocData);
-        setEmployees(empData);
-        setAvailableAssets(assetData.filter(a => a.status === 'Available'));
-        setLoading(false);
-      }
-    });
-    return () => { isMounted = false; };
+  const fetchAllocationsData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [allocData, empData, assetData] = await Promise.all([
+        allocationService.getAllocations(),
+        employeeService.getEmployees(),
+        assetService.getAssets(),
+      ]);
+      setAllocations(allocData || []);
+      setEmployees(empData || []);
+      setAvailableAssets((assetData || []).filter(a => a.status === 'Available'));
+    } catch (err) {
+      console.warn('[EmployeeAllocationView] Load failure:', err);
+      setError({
+        message: err.message || 'Unable to sync custody allocations with the backend database.',
+        fault: !navigator.onLine ? 'network' : (err.response?.status >= 500 ? 'server' : 'client')
+      });
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchAllocationsData();
+  }, [fetchAllocationsData]);
 
   // Modals state
   const [showAllocateModal, setShowAllocateModal] = useState(false);
@@ -80,21 +99,63 @@ export default function EmployeeAllocationView({ onNavigateTab }) {
 
   // Handlers
   const handleCreateAllocation = async (newAlloc) => {
-    const created = await allocationService.allocateAsset(newAlloc);
-    setAllocations([created, ...allocations]);
+    try {
+      const created = await allocationService.allocateAsset(newAlloc);
+      const record = created || newAlloc;
+      setAllocations([record, ...allocations]);
+      // Update available pool
+      setAvailableAssets(prev => prev.filter(a => a.id !== newAlloc.assetId));
+      
+      // Rule 10: Success confirmation
+      setSuccessInfo({
+        title: `Asset Allocated to ${record.employeeName}`,
+        confirmation: `${record.assetName} [${record.assetId}] assigned to ${record.employeeName} (${record.department}).`,
+        reassurance: 'Custody status updated to Active Custody and hardware status set to In Use in core database.',
+        nextSteps: [
+          { label: 'Print Handover Receipt & Agreement', icon: 'bi-printer', primary: true, action: () => setReceiptItem(record) },
+          { label: 'View Employee Custody Dossier', icon: 'bi-file-earmark-person', action: () => {
+            const emp = employees.find(e => e.id === record.employeeId);
+            if (emp) setSelectedEmployee(emp);
+          }},
+          { label: 'Allocate Another Device', icon: 'bi-plus-circle', action: () => setShowAllocateModal(true) }
+        ]
+      });
+    } catch (err) {
+      setError({
+        message: err.message || 'Failed to register equipment allocation.',
+        fault: 'server'
+      });
+    }
   };
 
   const handleConfirmReturn = async (allocId, returnData) => {
-    const alloc = allocations.find(a => a.id === allocId);
-    await allocationService.returnAsset(alloc?.backendId || allocId, returnData.destinationStatus, returnData.notes);
-    setAllocations(allocations.map(a => 
-      a.id === allocId ? { 
-        ...a, 
-        status: `Returned (${returnData.destinationStatus})`, 
-        returnDate: returnData.returnDate,
-        notes: `${a.notes} • Return note: ${returnData.notes}` 
-      } : a
-    ));
+    try {
+      const alloc = allocations.find(a => a.id === allocId);
+      await allocationService.returnAsset(alloc?.backendId || allocId, returnData.destinationStatus, returnData.notes);
+      setAllocations(allocations.map(a => 
+        a.id === allocId ? { 
+          ...a, 
+          status: `Returned (${returnData.destinationStatus})`, 
+          returnDate: returnData.returnDate,
+          notes: `${a.notes} • Return note: ${returnData.notes}` 
+        } : a
+      ));
+      // Rule 10: Success confirmation
+      setSuccessInfo({
+        title: 'Hardware Return Logged',
+        confirmation: `Asset return recorded with condition: ${returnData.destinationStatus}.`,
+        reassurance: 'Employee custody released. Device status updated in asset ledger.',
+        nextSteps: [
+          { label: 'View Asset Inventory Grid', icon: 'bi-laptop', primary: true, action: () => onNavigateTab('assets') },
+          { label: 'View Audit Verification Sweep', icon: 'bi-qr-code-scan', action: () => onNavigateTab('audit') }
+        ]
+      });
+    } catch (err) {
+      setError({
+        message: err.message || 'Failed to record asset return.',
+        fault: 'server'
+      });
+    }
   };
 
   // Department tabs list
@@ -110,12 +171,23 @@ export default function EmployeeAllocationView({ onNavigateTab }) {
 
   return (
     <div className="pb-4">
+      {/* Rule 10: Success Confirmation State */}
+      <SuccessModal
+        show={!!successInfo}
+        onClose={() => setSuccessInfo(null)}
+        title={successInfo?.title}
+        confirmation={successInfo?.confirmation}
+        reassurance={successInfo?.reassurance}
+        nextSteps={successInfo?.nextSteps}
+      />
+
       {/* Modals */}
       <AllocationModal
         show={showAllocateModal}
         onClose={() => setShowAllocateModal(false)}
         onAllocate={handleCreateAllocation}
         availableAssets={availablePool}
+        employees={employees}
       />
 
       <ReturnAssetModal
@@ -295,10 +367,22 @@ export default function EmployeeAllocationView({ onNavigateTab }) {
         </div>
       </div>
 
+      {/* Rule 3: Error State */}
+      {error && (
+        <ErrorState
+          title="Staff Custody Synchronization Issue"
+          message={error.message}
+          fault={error.fault}
+          remedy="Ensure the backend API service is running on port 8080, or continue using cached allocations."
+          onRetry={fetchAllocationsData}
+        />
+      )}
+
       {/* View Mode 1: Allocation Records Table */}
       {activeViewMode === 'records' && (
-        <div className="kd-table-container">
-          <table className="kd-table">
+        <div className="kd-table-container kd-pure-black-table-container">
+          <div className="table-responsive">
+            <table className="table kd-table kd-pure-black-table table-hover mb-0 align-middle" style={{ minWidth: '980px' }}>
             <thead>
               <tr>
                 <th>REF ID</th>
@@ -313,11 +397,38 @@ export default function EmployeeAllocationView({ onNavigateTab }) {
               </tr>
             </thead>
             <tbody>
-              {filteredAllocations.length === 0 ? (
+              {/* Rule 2: Loading Skeleton */}
+              {loading ? (
+                <TableSkeleton rows={6} cols={9} pureBlack={true} />
+              ) : allocations.length === 0 ? (
+                /* Rule 1: Empty State */
                 <tr>
-                  <td colSpan="9" className="text-center py-5 text-secondary kd-mono">
-                    <i className="bi bi-folder2-open fs-3 d-block mb-2"></i>
-                    NO ALLOCATION RECORDS MATCH THIS CRITERIA
+                  <td colSpan="9" className="p-0 border-0">
+                    <EmptyState
+                      icon="bi-person-check"
+                      title="No Custody Records Found"
+                      reason="No hardware assets are currently allocated to staff members in the system."
+                      nextStep="Assign an available laptop or peripheral to an authorized employee to initiate custody tracking."
+                      actionText="Allocate Available Hardware"
+                      onAction={() => setShowAllocateModal(true)}
+                      secondaryActionText="View Hardware Inventory"
+                      onSecondaryAction={() => onNavigateTab('assets')}
+                    />
+                  </td>
+                </tr>
+              ) : filteredAllocations.length === 0 ? (
+                /* Rule 6: No Search Results */
+                <tr>
+                  <td colSpan="9" className="p-0 border-0">
+                    <NoSearchResults
+                      query={searchQuery}
+                      onClear={() => {
+                        setSearchQuery('');
+                        setSelectedDept('All');
+                      }}
+                      onApplySuggestion={(term) => setSearchQuery(term)}
+                      suggestedFilters={['Logistics', 'Accounts', 'Head Office', 'Andheri', 'ThinkPad']}
+                    />
                   </td>
                 </tr>
               ) : (
@@ -424,6 +535,7 @@ export default function EmployeeAllocationView({ onNavigateTab }) {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

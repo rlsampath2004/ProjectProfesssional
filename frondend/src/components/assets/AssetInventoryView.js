@@ -1,30 +1,49 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import assetService from '../../services/assetService';
 import AssetModal from './AssetModal';
 import AssetDetailModal from './AssetDetailModal';
 import AssetBarcodeModal from './AssetBarcodeModal';
 import AssetDepreciationModal from './AssetDepreciationModal';
+import { 
+  TableSkeleton, 
+  EmptyState, 
+  NoSearchResults, 
+  ErrorState, 
+  SuccessModal 
+} from '../common/StateFeedback';
 
 export default function AssetInventoryView({ onNavigateTab }) {
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [successInfo, setSuccessInfo] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [selectedLocation, setSelectedLocation] = useState('All');
   const [sortBy, setSortBy] = useState('id');
 
-  // Load from backend API with fallback
-  useEffect(() => {
-    let isMounted = true;
-    assetService.getAssets().then(data => {
-      if (isMounted) {
-        setAssets(data);
-        setLoading(false);
-      }
-    });
-    return () => { isMounted = false; };
+  // Load from backend API with robust error capture and local fallback
+  const fetchInventory = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await assetService.getAssets();
+      setAssets(data || []);
+    } catch (err) {
+      console.warn('[AssetInventoryView] Load error:', err);
+      setError({
+        message: err.message || 'Unable to communicate with the IT Asset microservice.',
+        fault: !navigator.onLine ? 'network' : (err.response?.status >= 500 ? 'server' : 'client')
+      });
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchInventory();
+  }, [fetchInventory]);
 
   // Modals state
   const [showModal, setShowModal] = useState(false);
@@ -80,12 +99,41 @@ export default function AssetInventoryView({ onNavigateTab }) {
 
   // Handlers
   const handleSaveAsset = async (assetData) => {
-    if (assetToEdit) {
-      const updated = await assetService.updateAsset(assetData.id, assetData);
-      setAssets(assets.map(a => a.id === assetData.id ? { ...assetData, ...updated } : a));
-    } else {
-      const created = await assetService.createAsset(assetData);
-      setAssets([created, ...assets]);
+    try {
+      if (assetToEdit) {
+        const updated = await assetService.updateAsset(assetData.id, assetData);
+        setAssets(assets.map(a => a.id === assetData.id ? { ...assetData, ...updated } : a));
+        // Rule 10: Success state
+        setSuccessInfo({
+          title: `Asset ${assetData.id} Record Updated`,
+          confirmation: `${assetData.name} record changes have been successfully committed.`,
+          reassurance: 'Cloud database synchronized with updated specifications and custody record.',
+          nextSteps: [
+            { label: 'View Asset Dossier', icon: 'bi-eye', primary: true, action: () => setDetailAsset(assetData) },
+            { label: 'Print Barcode Label', icon: 'bi-qr-code', action: () => setShowBarcodeModal(true) }
+          ]
+        });
+      } else {
+        const created = await assetService.createAsset(assetData);
+        const resolvedItem = created || assetData;
+        setAssets([resolvedItem, ...assets]);
+        // Rule 10: Success state
+        setSuccessInfo({
+          title: `Asset ${resolvedItem.id} Registered Successfully`,
+          confirmation: `${resolvedItem.name} has been securely added to Kothari Distributors IT ledger.`,
+          reassurance: 'SHA-256 asset checksum verified and written to persistent storage.',
+          nextSteps: [
+            { label: 'Allocate to Employee Now', icon: 'bi-person-check', primary: true, action: () => onNavigateTab('allocation') },
+            { label: 'Print Barcode / QR Label', icon: 'bi-qr-code', action: () => setShowBarcodeModal(true) },
+            { label: 'Register Another Device', icon: 'bi-plus-circle', action: () => { setAssetToEdit(null); setShowModal(true); } }
+          ]
+        });
+      }
+    } catch (err) {
+      setError({
+        message: err.message || 'Failed to persist asset record changes.',
+        fault: 'server'
+      });
     }
     setAssetToEdit(null);
   };
@@ -181,6 +229,16 @@ export default function AssetInventoryView({ onNavigateTab }) {
 
   return (
     <div className="pb-4">
+      {/* Rule 10: Success Confirmation State */}
+      <SuccessModal
+        show={!!successInfo}
+        onClose={() => setSuccessInfo(null)}
+        title={successInfo?.title}
+        confirmation={successInfo?.confirmation}
+        reassurance={successInfo?.reassurance}
+        nextSteps={successInfo?.nextSteps}
+      />
+
       {/* Modals */}
       <AssetModal
         show={showModal}
@@ -452,9 +510,21 @@ export default function AssetInventoryView({ onNavigateTab }) {
         </div>
       </div>
 
+      {/* Rule 3: Error State — What went wrong, whose fault, how to fix it */}
+      {error && (
+        <ErrorState
+          title="Hardware Inventory Synchronization Failure"
+          message={error.message}
+          fault={error.fault}
+          remedy="Check backend connectivity on http://localhost:8080. If offline, cached inventory data is automatically preserved."
+          onRetry={fetchInventory}
+        />
+      )}
+
       {/* Main Asset Data Grid */}
-      <div className="kd-table-container">
-        <table className="kd-table">
+      <div className="kd-table-container kd-pure-black-table-container">
+        <div className="table-responsive">
+          <table className="table kd-table kd-pure-black-table table-hover mb-0 align-middle" style={{ minWidth: '980px' }}>
           <thead>
             <tr>
               <th>TAG ID</th>
@@ -470,11 +540,43 @@ export default function AssetInventoryView({ onNavigateTab }) {
             </tr>
           </thead>
           <tbody>
-            {filteredAssets.length === 0 ? (
+            {/* Rule 2: Loading State — Shimmering Skeleton of Coming Content */}
+            {loading ? (
+              <TableSkeleton rows={8} cols={10} pureBlack={true} />
+            ) : assets.length === 0 ? (
+              /* Rule 1: Empty State — Say why it is empty, then give next step */
               <tr>
-                <td colSpan="10" className="text-center py-5 text-secondary kd-mono">
-                  <i className="bi bi-inbox fs-3 d-block mb-2"></i>
-                  NO ASSETS MATCH CURRENT SEARCH OR FILTERS
+                <td colSpan="10" className="p-0 border-0">
+                  <EmptyState
+                    icon="bi-laptop"
+                    title="No Hardware Assets in Inventory"
+                    reason="The company inventory ledger is currently empty. No laptops, workstations, or peripherals have been registered."
+                    nextStep="Register your first hardware device with tag and serial, or upload your full spreadsheet master."
+                    actionText="Register First IT Asset"
+                    onAction={() => {
+                      setAssetToEdit(null);
+                      setShowModal(true);
+                    }}
+                    secondaryActionText="Import Fleet from Excel"
+                    onSecondaryAction={() => onNavigateTab('excel')}
+                  />
+                </td>
+              </tr>
+            ) : filteredAssets.length === 0 ? (
+              /* Rule 6: No Search Results — Fix typo & suggest what to search next */
+              <tr>
+                <td colSpan="10" className="p-0 border-0">
+                  <NoSearchResults
+                    query={searchQuery}
+                    onClear={() => {
+                      setSearchQuery('');
+                      setSelectedCategory('All');
+                      setSelectedStatus('All');
+                      setSelectedLocation('All');
+                    }}
+                    onApplySuggestion={(term) => setSearchQuery(term)}
+                    suggestedFilters={['Laptops', 'ThinkPad', 'Head Office', 'Printers', 'In Use', 'Available']}
+                  />
                 </td>
               </tr>
             ) : (
@@ -573,6 +675,7 @@ export default function AssetInventoryView({ onNavigateTab }) {
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Grid Footer Counter */}

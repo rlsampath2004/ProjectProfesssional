@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import BrandLogo from '../common/BrandLogo';
 
 export default function Sidebar({
   activeTab,
@@ -7,7 +8,8 @@ export default function Sidebar({
   setSidebarCollapsed,
   mobileOpen,
   setMobileOpen,
-  overview = null
+  overview = null,
+  userRole = 'ROLE_OWNER'
 }) {
   const navItems = [
     {
@@ -58,8 +60,12 @@ export default function Sidebar({
       icon: 'bi-shield-lock',
       badge: 'CEO',
       badgeClass: 'kd-tag-rose',
+      adminOnly: true,
     }
   ];
+
+  // RBAC Filter: Only users with ROLE_OWNER can view executive admin modules
+  const visibleNavItems = navItems.filter(item => !item.adminOnly || userRole === 'ROLE_OWNER');
 
   // Lock body scroll when mobile drawer is open to prevent background bouncing
   useEffect(() => {
@@ -124,8 +130,8 @@ export default function Sidebar({
         {/* Mobile Top Header (Brand & Explicit Close Button) */}
         <div className="kd-sidebar-mobile-header d-flex d-lg-none align-items-center justify-content-between px-3 py-3 border-bottom border-secondary-subtle">
           <div className="d-flex align-items-center gap-2">
-            <div className="kd-brand-mark" style={{ width: 32, height: 32, fontSize: '0.8rem' }}>
-              KD
+            <div className="d-flex align-items-center justify-content-center">
+              <BrandLogo size={32} />
             </div>
             <div>
               <div className="fw-bold text-white text-uppercase" style={{ fontSize: '0.84rem', letterSpacing: '0.06em', lineHeight: 1.2 }}>
@@ -155,7 +161,7 @@ export default function Sidebar({
 
         {/* Navigation List */}
         <nav className="flex-grow-1 py-1">
-          {navItems.map((item) => {
+          {visibleNavItems.map((item) => {
             const isActive = activeTab === item.id;
             return (
               <div

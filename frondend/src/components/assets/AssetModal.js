@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { InlineFieldError } from '../common/StateFeedback';
 
 export default function AssetModal({ show, onClose, onSave, assetToEdit }) {
   const [formData, setFormData] = useState({
@@ -16,37 +17,86 @@ export default function AssetModal({ show, onClose, onSave, assetToEdit }) {
   });
 
   const [errors, setErrors] = useState({});
+  const [hasRestoredDraft, setHasRestoredDraft] = useState(false);
 
+  // Rule 8: Auto-save draft before lock & restore draft when reopened
   useEffect(() => {
     if (assetToEdit) {
       setFormData(assetToEdit);
+      setHasRestoredDraft(false);
     } else {
-      // Auto-generate tag based on category
-      const randomNum = Math.floor(100 + Math.random() * 900);
-      setFormData({
-        id: `KD-AST-${randomNum}`,
-        name: '',
-        category: 'Laptops',
-        serial: '',
-        location: 'Head Office - Marine Lines',
-        status: 'Available',
-        condition: 'Excellent',
-        assignedTo: 'Unassigned (Pool)',
-        purchaseDate: new Date().toISOString().split('T')[0],
-        value: 45000,
-        specs: ''
-      });
+      // Check if an unsaved draft was saved before a session lock/refresh
+      const savedDraft = localStorage.getItem('kd_draft_asset');
+      if (savedDraft) {
+        try {
+          const parsed = JSON.parse(savedDraft);
+          setFormData(parsed);
+          setHasRestoredDraft(true);
+        } catch {
+          initializeNewAsset();
+        }
+      } else {
+        initializeNewAsset();
+      }
     }
     setErrors({});
   }, [assetToEdit, show]);
 
+  const initializeNewAsset = () => {
+    const randomNum = Math.floor(100 + Math.random() * 900);
+    setFormData({
+      id: `KD-AST-${randomNum}`,
+      name: '',
+      category: 'Laptops',
+      serial: '',
+      location: 'Head Office - Marine Lines',
+      status: 'Available',
+      condition: 'Excellent',
+      assignedTo: 'Unassigned (Pool)',
+      purchaseDate: new Date().toISOString().split('T')[0],
+      value: '',
+      specs: ''
+    });
+    setHasRestoredDraft(false);
+  };
+
+  // Rule 8: Listen to system pre-lock event to auto-save work
+  useEffect(() => {
+    const handlePreLockSave = () => {
+      if (!assetToEdit && (formData.name || formData.serial)) {
+        localStorage.setItem('kd_draft_asset', JSON.stringify(formData));
+        localStorage.setItem('kd_draft_work', 'true');
+      }
+    };
+    window.addEventListener('kd_save_draft_before_lock', handlePreLockSave);
+    return () => window.removeEventListener('kd_save_draft_before_lock', handlePreLockSave);
+  }, [formData, assetToEdit]);
+
   if (!show) return null;
 
+  // Rule 9: Flag exact field inline with how to fix it
   const validate = () => {
     const errs = {};
-    if (!formData.name.trim()) errs.name = 'Hardware name/model is required';
-    if (!formData.serial.trim()) errs.serial = 'Serial number is required';
-    if (!formData.id.trim()) errs.id = 'Asset ID is required';
+    if (!formData.id.trim()) {
+      errs.id = { message: 'Asset Tag ID cannot be empty.', fix: 'Follow the KD-[CAT]-[NUM] pattern (e.g. KD-LAP-101).' };
+    } else if (!/^KD-[A-Z0-9]+-[0-9]+$/i.test(formData.id.trim())) {
+      errs.id = { message: 'Invalid Asset Tag format.', fix: 'Must follow format KD-[CAT]-[NUM] (e.g. KD-LAP-101).' };
+    }
+
+    if (!formData.serial.trim()) {
+      errs.serial = { message: 'Hardware Serial Number is required.', fix: 'Enter the alphanumeric OEM serial printed on chassis (e.g. PF3X89AZ).' };
+    } else if (formData.serial.trim().length < 4) {
+      errs.serial = { message: 'Serial number is too short.', fix: 'Enter at least 4 alphanumeric characters.' };
+    }
+
+    if (!formData.name.trim()) {
+      errs.name = { message: 'Equipment Model & Make is required.', fix: 'Specify OEM model name (e.g. Lenovo ThinkPad T14 Gen 3).' };
+    }
+
+    if (!formData.value || Number(formData.value) <= 0) {
+      errs.value = { message: 'Valid purchase value required.', fix: 'Enter positive integer in INR (e.g. 45000).' };
+    }
+
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -54,6 +104,9 @@ export default function AssetModal({ show, onClose, onSave, assetToEdit }) {
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!validate()) return;
+    // Clear draft on successful submission
+    localStorage.removeItem('kd_draft_asset');
+    localStorage.removeItem('kd_draft_work');
     onSave(formData);
     onClose();
   };
@@ -75,6 +128,26 @@ export default function AssetModal({ show, onClose, onSave, assetToEdit }) {
           </button>
         </div>
 
+        {/* Rule 8: Restored Draft Notification Banner */}
+        {hasRestoredDraft && (
+          <div className="px-4 py-2 kd-state-subbox border-bottom border-info border-opacity-30 d-flex align-items-center justify-content-between">
+            <span className="text-info font-monospace small" style={{ fontSize: '11px' }}>
+              <i className="bi bi-check-circle me-1 text-success"></i> Restored unsaved draft saved prior to session lock.
+            </span>
+            <button 
+              type="button" 
+              className="btn btn-sm btn-link text-secondary p-0 font-monospace text-decoration-none" 
+              style={{ fontSize: '10.5px' }}
+              onClick={() => {
+                localStorage.removeItem('kd_draft_asset');
+                initializeNewAsset();
+              }}
+            >
+              Discard Draft
+            </button>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit}>
           <div className="kd-modal-body">
             <div className="row g-3">
@@ -83,24 +156,34 @@ export default function AssetModal({ show, onClose, onSave, assetToEdit }) {
                 <label className="form-label kd-mono text-secondary small mb-1">ASSET TAG ID</label>
                 <input
                   type="text"
-                  className="form-control bg-black border-secondary text-white kd-mono"
+                  className={`form-control bg-black text-white kd-mono ${errors.id ? 'kd-input-invalid' : 'border-secondary'}`}
                   value={formData.id}
-                  onChange={(e) => setFormData({ ...formData, id: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, id: e.target.value });
+                    if (errors.id) setErrors({ ...errors, id: null });
+                  }}
                   placeholder="e.g. KD-LAP-085"
                 />
-                {errors.id && <div className="text-danger small mt-1 kd-mono">{errors.id}</div>}
+                {errors.id && (
+                  <InlineFieldError error={errors.id.message} howToFix={errors.id.fix} />
+                )}
               </div>
 
               <div className="col-12 col-md-6">
                 <label className="form-label kd-mono text-secondary small mb-1">SERIAL NUMBER</label>
                 <input
                   type="text"
-                  className="form-control bg-black border-secondary text-white kd-mono"
+                  className={`form-control bg-black text-white kd-mono ${errors.serial ? 'kd-input-invalid' : 'border-secondary'}`}
                   value={formData.serial}
-                  onChange={(e) => setFormData({ ...formData, serial: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, serial: e.target.value });
+                    if (errors.serial) setErrors({ ...errors, serial: null });
+                  }}
                   placeholder="e.g. PF-392019A"
                 />
-                {errors.serial && <div className="text-danger small mt-1 kd-mono">{errors.serial}</div>}
+                {errors.serial && (
+                  <InlineFieldError error={errors.serial.message} howToFix={errors.serial.fix} />
+                )}
               </div>
 
               {/* Hardware Model Name */}
@@ -108,12 +191,17 @@ export default function AssetModal({ show, onClose, onSave, assetToEdit }) {
                 <label className="form-label kd-mono text-secondary small mb-1">EQUIPMENT MODEL & MAKE</label>
                 <input
                   type="text"
-                  className="form-control bg-black border-secondary text-white"
+                  className={`form-control bg-black text-white ${errors.name ? 'kd-input-invalid' : 'border-secondary'}`}
                   value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, name: e.target.value });
+                    if (errors.name) setErrors({ ...errors, name: null });
+                  }}
                   placeholder="e.g. Lenovo ThinkPad T14 Gen 3 / Cisco Catalyst 2960"
                 />
-                {errors.name && <div className="text-danger small mt-1 kd-mono">{errors.name}</div>}
+                {errors.name && (
+                  <InlineFieldError error={errors.name.message} howToFix={errors.name.fix} />
+                )}
               </div>
 
               {/* Category & Location */}
@@ -197,11 +285,17 @@ export default function AssetModal({ show, onClose, onSave, assetToEdit }) {
                 <label className="form-label kd-mono text-secondary small mb-1">ASSET VALUE (INR ₹)</label>
                 <input
                   type="number"
-                  className="form-control bg-black border-secondary text-white kd-mono"
+                  className={`form-control bg-black text-white kd-mono ${errors.value ? 'kd-input-invalid' : 'border-secondary'}`}
                   value={formData.value}
-                  onChange={(e) => setFormData({ ...formData, value: Number(e.target.value) })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, value: Number(e.target.value) });
+                    if (errors.value) setErrors({ ...errors, value: null });
+                  }}
                   placeholder="50000"
                 />
+                {errors.value && (
+                  <InlineFieldError error={errors.value.message} howToFix={errors.value.fix} />
+                )}
               </div>
 
               {/* Specs & Hardware Notes */}

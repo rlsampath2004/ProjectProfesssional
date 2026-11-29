@@ -42,7 +42,7 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
   };
 
   return (
-    <div className="kd-panel h-100">
+    <div className="kd-panel d-flex flex-column">
       {/* Header */}
       <div className="kd-panel-header flex-wrap gap-2">
         <div>
@@ -78,7 +78,7 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
       </div>
 
       {/* Body */}
-      <div className="kd-panel-body">
+      <div className="kd-panel-body d-flex flex-column flex-grow-1">
         {/* Quick Add Form */}
         <form onSubmit={handleCreate} className="mb-3">
           <div className="input-group">
@@ -116,16 +116,41 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
           </div>
         </form>
 
-        {/* Task List */}
-        <div style={{ maxHeight: '350px', overflowY: 'auto' }}>
+        {/* Task List Scroll Container */}
+        <div 
+          className="kd-task-list-scroll flex-grow-1"
+          style={{ 
+            maxHeight: '380px', 
+            overflowY: 'auto', 
+            overflowX: 'hidden',
+            overscrollBehavior: 'contain',
+            WebkitOverflowScrolling: 'touch',
+            paddingRight: '6px'
+          }}
+        >
           {loading ? (
-            <div className="text-center py-4 text-secondary kd-mono small">
-              <span className="spinner-border spinner-border-sm me-2" role="status"></span>
-              SYNCING TASKS FROM BACKEND...
+            <div className="d-flex flex-column gap-2 py-2">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div key={idx} className="kd-task-row d-flex align-items-center justify-content-between p-2">
+                  <div className="d-flex align-items-center gap-3 w-75">
+                    <div className="kd-skeleton-bar rounded flex-shrink-0" style={{ width: '18px', height: '18px' }}></div>
+                    <div className="w-100">
+                      <div className="kd-skeleton-bar rounded mb-1" style={{ width: idx % 2 === 0 ? '70%' : '85%', height: '14px' }}></div>
+                      <div className="kd-skeleton-bar rounded" style={{ width: '40%', height: '10px' }}></div>
+                    </div>
+                  </div>
+                  <div className="kd-skeleton-bar rounded-pill flex-shrink-0" style={{ width: '45px', height: '18px' }}></div>
+                </div>
+              ))}
             </div>
           ) : filteredTasks.length === 0 ? (
-            <div className="text-center py-4 text-secondary kd-mono small">
-              NO ACTION ITEMS FOUND FOR THIS FILTER
+            <div className="text-center py-4 px-3">
+              <div className="text-secondary small mb-1">
+                No active tasks match the <strong className="text-light">{activeFilter.toUpperCase()}</strong> filter.
+              </div>
+              <div className="text-muted font-monospace" style={{ fontSize: '11px' }}>
+                Create a new task using the input above or switch the filter to "ALL".
+              </div>
             </div>
           ) : (
             filteredTasks.map((t) => (
@@ -134,9 +159,9 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
                 className="kd-task-row"
                 style={{ opacity: t.completed ? 0.45 : 1 }}
               >
-                <div className="d-flex align-items-center gap-3 overflow-hidden">
+                <div className="d-flex align-items-center gap-2 overflow-hidden flex-grow-1" style={{ minWidth: 0 }}>
                   <div
-                    className={`kd-task-check ${t.completed ? 'checked' : ''}`}
+                    className={`kd-task-check flex-shrink-0 ${t.completed ? 'checked' : ''}`}
                     onClick={() => onToggleTask(t.id)}
                     role="checkbox"
                     aria-checked={t.completed}
@@ -145,14 +170,17 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
                     {t.completed && <i className="bi bi-check"></i>}
                   </div>
 
-                  <div className="overflow-hidden">
-                    <div className={`text-white small fw-medium text-truncate ${t.completed ? 'text-decoration-line-through text-secondary' : ''}`}>
+                  <div className="overflow-hidden flex-grow-1" style={{ minWidth: 0 }}>
+                    <div 
+                      className={`text-white small fw-medium text-truncate ${t.completed ? 'text-decoration-line-through text-secondary' : ''}`}
+                      title={t.title}
+                    >
                       {t.title}
                     </div>
                     <div className="d-flex align-items-center gap-2 kd-mono text-secondary" style={{ fontSize: '0.68rem' }}>
-                      <span className="text-white">{t.category}</span>
+                      <span className="text-white text-truncate">{t.category}</span>
                       <span>/</span>
-                      <span>DUE: {t.due}</span>
+                      <span className="text-truncate">DUE: {t.due}</span>
                     </div>
                   </div>
                 </div>
@@ -171,6 +199,15 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
             ))
           )}
         </div>
+
+        {/* Scroll footer hint when there are many items */}
+        {filteredTasks.length > 4 && (
+          <div className="text-center pt-2 border-top border-secondary border-opacity-10 mt-1">
+            <span className="kd-mono text-secondary" style={{ fontSize: '0.66rem' }}>
+              Showing {filteredTasks.length} action items • Scroll to review full list
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );
