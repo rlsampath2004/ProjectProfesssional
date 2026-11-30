@@ -119,7 +119,7 @@ export default function MarkSoldModal({ isOpen, onClose, onConfirm, listing }) {
           </div>
 
           <form onSubmit={handleSubmit}>
-            <div className="modal-body px-4 py-3">
+            <div className="modal-body px-4 py-3" style={{ maxHeight: '68vh', overflowY: 'auto' }}>
 
               {/* Device summary pill */}
               <div className="p-3 mb-3 rounded-2" style={{ background: 'var(--kd-surface-2)', border: '1px solid var(--kd-border)' }}>
