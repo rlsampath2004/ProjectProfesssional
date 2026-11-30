@@ -12,7 +12,21 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
 
   const taskListRef = useRef(null);
 
+  const todayStr = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+
   const filteredTasks = tasks.filter(task => {
+    // Date gate: hide future tasks (tasks due after today are not shown until their day)
+    if (task.due) {
+      const dueDatePart = task.due.trim().split(' ')[0]; // extract YYYY-MM-DD portion
+      // If the due date is a valid date string and it is strictly in the future, hide it
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dueDatePart) && dueDatePart > todayStr) {
+        return false;
+      }
+    }
+    // Category filter
     if (activeFilter === 'all') return true;
     if (activeFilter === 'critical') return task.priority === 'CRITICAL';
     if (activeFilter === 'it') return task.category === 'IT ASSETS';
@@ -64,7 +78,7 @@ export default function OpenTasksBoard({ tasks = [], loading = false, onToggleTa
         {/* Minimalist Filter Bar */}
         <div className="d-flex align-items-center gap-1">
           {[
-            { id: 'all', label: `ALL (${tasks.length})` },
+          { id: 'all', label: `ALL (${tasks.filter(t => { if (t.due) { const dp = t.due.trim().split(' ')[0]; if (/^\d{4}-\d{2}-\d{2}$/.test(dp) && dp > todayStr) return false; } return true; }).length})` },
             { id: 'critical', label: 'CRITICAL' },
             { id: 'it', label: 'IT ASSETS' },
             { id: 'olx', label: 'OLX' },

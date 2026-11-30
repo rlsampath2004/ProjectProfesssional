@@ -28,17 +28,36 @@ export default function TodayScheduleCalendar() {
   const [scheduleData, setScheduleData] = useState(() => {
     try {
       const saved = localStorage.getItem('kd_schedule_data');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        // Migration: clear legacy seeded demo tasks (IDs 1–4) if still present
+        const legacySeedIds = new Set([1, 2, 3, 4]);
+        const legacyTitles = new Set([
+          'Morning Operations Huddle & Shift Briefing',
+          'Audit Verification Sweep: Branch IT Assets',
+          'Review Hardware Allocation & Custody Dossiers',
+          'OLX Salvage Listings & Revenue Reconciliations'
+        ]);
+        let mutated = false;
+        const cleaned = { ...parsed };
+        for (const key of Object.keys(cleaned)) {
+          if (Array.isArray(cleaned[key])) {
+            const filtered = cleaned[key].filter(
+              t => !(legacySeedIds.has(t.id) && legacyTitles.has(t.title))
+            );
+            if (filtered.length !== cleaned[key].length) {
+              cleaned[key] = filtered;
+              mutated = true;
+            }
+          }
+        }
+        if (mutated) {
+          try { localStorage.setItem('kd_schedule_data', JSON.stringify(cleaned)); } catch (e) {}
+        }
+        return cleaned;
+      }
     } catch (e) {}
-    return {
-      // Seed initial high-priority milestones for today
-      [todayKey]: [
-        { id: 1, time: '09:30', title: 'Morning Operations Huddle & Shift Briefing', category: 'EXECUTIVE', done: true },
-        { id: 2, time: '11:45', title: 'Audit Verification Sweep: Branch IT Assets', category: 'AUDIT', done: true, current: false },
-        { id: 3, time: '14:30', title: 'Review Hardware Allocation & Custody Dossiers', category: 'ALLOCATION', done: false, current: true },
-        { id: 4, time: '17:00', title: 'OLX Salvage Listings & Revenue Reconciliations', category: 'OLX SALES', done: false }
-      ]
-    };
+    return {}; // No default tasks — user must explicitly schedule
   });
 
   // Scheduling Form State
