@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { sampleExcelFiles } from './ExcelData';
 import assetService from '../../services/assetService';
 import {
   TableSkeleton,
@@ -85,11 +84,7 @@ export default function ExcelSyncView({ onNavigateTab }) {
   // Download Empty Master Template
   const handleDownloadTemplate = () => {
     const headers = ['Asset Tag', 'Category', 'Brand & Model', 'Serial Number', 'Branch Location', 'Condition', 'Status', 'Purchase Price', 'Assigned Employee'];
-    const sample = [
-      ['KD-LAP-101', 'Laptops', 'Dell Latitude 3420 i5', 'DLL-LAT-9921', 'Surat Office', 'Working', 'Available', '58000', 'Unassigned'],
-      ['KD-PRT-102', 'Printers', 'HP LaserJet Pro M404dn', 'HPL-404-998', 'Central Warehouse', 'Working', 'In Use', '26000', 'Rajesh K.']
-    ];
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...sample.map(e => e.join(','))].join('\n');
+    const csvContent = 'data:text/csv;charset=utf-8,' + headers.join(',') + '\n';
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
@@ -99,25 +94,68 @@ export default function ExcelSyncView({ onNavigateTab }) {
     document.body.removeChild(link);
   };
 
-  // Simulated file drop or picker
+  // Parse actual uploaded CSV file and check duplicates against live database assets
   const handleSimulateUpload = (e) => {
     const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
     setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
-      setImportSuccess(false);
-      if (file) {
+    setImportSuccess(false);
+    setError(null);
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const text = String(evt.target?.result || '');
+        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        if (lines.length < 2) {
+          setError({ message: 'Uploaded CSV has no data rows. Please download the Master Template and fill in asset rows.' });
+          setIsProcessing(false);
+          return;
+        }
+
+        const existingTags = new Set(liveAssets.map(a => (a.id || '').toUpperCase()));
+        const existingSerials = new Set(liveAssets.map(a => (a.serial || '').toUpperCase()));
+
+        const parsedRecords = lines.slice(1).map((line, idx) => {
+          const cols = line.split(',').map(c => c.replace(/^"|"$/g, '').trim());
+          const tag = cols[0] || `KD-IMP-${Date.now()}-${idx + 1}`;
+          const serial = cols[3] || '';
+          const isDuplicate = existingTags.has(tag.toUpperCase()) || (serial && existingSerials.has(serial.toUpperCase()));
+          return {
+            tag,
+            category: cols[1] || 'Laptops',
+            model: cols[2] || 'Unknown Equipment',
+            serial: serial || 'N/A',
+            branch: cols[4] || 'Head Office - Marine Lines',
+            condition: cols[5] || 'Good',
+            status: cols[6] || 'Available',
+            value: Number(cols[7]) || 0,
+            assignedTo: cols[8] || 'Unassigned (Pool)',
+            isDuplicate
+          };
+        });
+
         setSelectedFile({
           fileName: file.name,
           fileSize: `${(file.size / 1024).toFixed(1)} KB`,
           dateUploaded: 'Just now',
-          rowCount: 6,
+          rowCount: parsedRecords.length,
           status: 'Parsed & Validated',
-          records: sampleExcelFiles[0].records
+          records: parsedRecords
         });
-        setStagedRecords(sampleExcelFiles[0].records);
+        setStagedRecords(parsedRecords);
+      } catch (err) {
+        setError({ message: 'Failed to parse CSV file. Ensure it is a valid comma-separated file.' });
+      } finally {
+        setIsProcessing(false);
       }
-    }, 600);
+    };
+    reader.onerror = () => {
+      setError({ message: 'Unable to read the selected file.' });
+      setIsProcessing(false);
+    };
+    reader.readAsText(file);
   };
 
   // Commit import to master state
@@ -472,15 +510,10 @@ export default function ExcelSyncView({ onNavigateTab }) {
                       <EmptyState
                         icon="bi-file-earmark-spreadsheet"
                         title="No Staged Spreadsheet Records"
-                        reason="No Excel or CSV records are currently staged in the staging buffer."
-                        nextStep="Choose an Excel sample file above or upload your company's IT inventory sheet."
-                        actionText="Load Sample Batch"
-                        onAction={() => {
-                          setSelectedFile(sampleExcelFiles[0]);
-                          setStagedRecords(sampleExcelFiles[0].records);
-                        }}
-                        secondaryActionText="Download Master Template"
-                        onSecondaryAction={handleDownloadTemplate}
+                        reason="No CSV records are currently staged in the import buffer."
+                        nextStep="Download the Master Template, fill in your asset rows, and upload the CSV file above."
+                        actionText="Download Master Template"
+                        onAction={handleDownloadTemplate}
                       />
                     </td>
                   </tr>

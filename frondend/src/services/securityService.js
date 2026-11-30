@@ -41,6 +41,19 @@ export const securityService = {
     }
     return [];
   },
+
+  // Fetch active device sessions exclusively from backend database
+  async getActiveSessions() {
+    const response = await api.get('/api/security/sessions');
+    const data = response.data?.data;
+    return Array.isArray(data) ? data : [];
+  },
+
+  // Revoke a specific session in backend database
+  async revokeSession(sessionId) {
+    await api.delete(`/api/security/sessions/${sessionId}`);
+    return true;
+  },
 };
 
 export default securityService;

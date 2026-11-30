@@ -10,61 +10,57 @@ import {
 
 export default function SecuritySettingsView({ onNavigateTab, onTriggerLock, theme = 'dark', onToggleTheme }) {
   const [profile, setProfile] = useState(() => {
-    // Load persisted CEO security preferences from localStorage
+    // Load persisted security lock preferences from localStorage; identity comes from backend API
     const savedPin = localStorage.getItem('kd_master_pin');
     const savedTimeout = localStorage.getItem('kd_inactivity_timeout');
     const savedTabLock = localStorage.getItem('kd_tab_switch_lock');
     return {
-      name: 'R.L. Kothari',
-      role: 'Owner & Chief Executive Officer',
-      company: 'Kothari Distributors Pvt. Ltd.',
-      username: 'ceo_kothari',
-      email: 'rl.kothari@kotharidistributors.com',
-      mobile: '+91 98250 11999',
+      name: '',
+      role: '',
+      username: '',
+      email: '',
+      mfaEnabled: false,
       masterPin: savedPin || '••••',
       inactivityTimeoutMinutes: savedTimeout ? Number(savedTimeout) : 15,
       autoLockOnTabSwitch: savedTabLock !== null ? savedTabLock === 'true' : true,
-      publicRegistrationAllowed: false,
-      twoFactorEnabled: true,
-      cloudSyncEncryption: 'AES-256-GCM Enterprise Grade'
     };
   });
 
-  const [sessions, setSessions] = useState([
-    {
-      id: 'SESS-CURRENT',
-      device: typeof navigator !== 'undefined' && navigator.userAgent.includes('Mobile') ? 'Mobile Terminal (Current)' : 'Workstation (Current Device)',
-      deviceType: typeof navigator !== 'undefined' && navigator.userAgent.includes('Mobile') ? 'mobile' : 'desktop',
-      os: typeof navigator !== 'undefined' && navigator.userAgent.includes('Windows') ? 'Windows' : 'Unix/Mac',
-      browser: typeof navigator !== 'undefined' && navigator.userAgent.includes('Chrome') ? 'Chrome' : 'Browser',
-      ipAddress: 'Authorized Client IP',
-      lastActive: 'Active Right Now',
-      location: 'Corporate Head Office',
-      isCurrent: true
-    }
-  ]);
+  const [sessions, setSessions] = useState([]);
   const [logs, setLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(true);
   const [sessionToast, setSessionToast] = useState(false);
   const [sessionToastMsg, setSessionToastMsg] = useState('');
   const [successInfo, setSuccessInfo] = useState(null);
 
-  // Load live security logs from backend
+  // Load live user profile, active sessions, and security logs exclusively from backend API
   useEffect(() => {
     let isMounted = true;
-    securityService.getSecurityLogs()
-      .then(data => {
-        if (isMounted) {
-          setLogs(data || []);
-          setLogsLoading(false);
-        }
-      })
-      .catch(err => {
-        console.warn('Error fetching security logs:', err);
-        if (isMounted) {
-          setLogsLoading(false);
-        }
-      });
+    Promise.allSettled([
+      authService.getProfile(),
+      securityService.getActiveSessions(),
+      securityService.getSecurityLogs()
+    ]).then(([profileRes, sessionsRes, logsRes]) => {
+      if (!isMounted) return;
+      if (profileRes.status === 'fulfilled' && profileRes.value) {
+        const u = profileRes.value;
+        setProfile(prev => ({
+          ...prev,
+          name: u.username ? u.username.toUpperCase() : '',
+          username: u.username || '',
+          email: u.email || '',
+          role: u.role || '',
+          mfaEnabled: Boolean(u.mfaEnabled),
+        }));
+      }
+      if (sessionsRes.status === 'fulfilled' && Array.isArray(sessionsRes.value)) {
+        setSessions(sessionsRes.value);
+      }
+      if (logsRes.status === 'fulfilled' && Array.isArray(logsRes.value)) {
+        setLogs(logsRes.value);
+      }
+      setLogsLoading(false);
+    });
     return () => { isMounted = false; };
   }, []);
 
@@ -113,10 +109,15 @@ export default function SecuritySettingsView({ onNavigateTab, onTriggerLock, the
     localStorage.setItem('kd_tab_switch_lock', String(enabled));
   };
 
-  // Terminate a remote session
-  const handleRevokeSession = (sessionId) => {
-    setSessions(prev => prev.filter(s => s.id !== sessionId));
-    setSessionToastMsg(`Remote session ${sessionId} disconnected.`);
+  // Terminate a remote session via backend API
+  const handleRevokeSession = async (sessionId) => {
+    try {
+      await securityService.revokeSession(sessionId);
+      setSessions(prev => prev.filter(s => s.id !== sessionId));
+      setSessionToastMsg(`Remote session ${sessionId.slice(0, 8)} disconnected.`);
+    } catch (err) {
+      setSessionToastMsg('Failed to revoke session from server.');
+    }
     setSessionToast(true);
     setTimeout(() => setSessionToast(false), 3000);
   };
@@ -138,24 +139,19 @@ export default function SecuritySettingsView({ onNavigateTab, onTriggerLock, the
     }
   };
 
-  // Force Cloud Sync Snapshot
-  const handleForceCloudBackup = () => {
+  // Refresh live security audit logs from backend database
+  const handleForceCloudBackup = async () => {
     setBackupSyncing(true);
-    setTimeout(() => {
-      setBackupSyncing(false);
+    try {
+      const freshLogs = await securityService.getSecurityLogs();
+      setLogs(freshLogs || []);
       setBackupToast(true);
-      const newLog = {
-        id: `AUD-${Math.floor(1000 + Math.random() * 9000)}`,
-        timestamp: 'Just now',
-        event: 'Manual Cloud Snapshot Created & Encrypted (AES-256)',
-        device: 'Lenovo ThinkPad X1',
-        ip: '103.212.145.88',
-        status: 'Synchronized',
-        type: 'info'
-      };
-      setLogs([newLog, ...logs]);
       setTimeout(() => setBackupToast(false), 3000);
-    }, 1200);
+    } catch (err) {
+      console.warn('Failed to refresh security logs:', err);
+    } finally {
+      setBackupSyncing(false);
+    }
   };
 
   // Update Password
@@ -398,9 +394,11 @@ export default function SecuritySettingsView({ onNavigateTab, onTriggerLock, the
                   VERIFIED CEO
                 </span>
               </div>
-              <div className="fw-bold fs-5" style={{ color: 'var(--kd-text-1)' }}>{profile.name}</div>
-              <div className="font-monospace small" style={{ color: theme === 'light' ? '#0284c7' : '#38bdf8' }}>{profile.email}</div>
-              <div className="text-secondary font-monospace small mt-1">{profile.mobile} • {profile.company}</div>
+              <div className="fw-bold fs-5" style={{ color: 'var(--kd-text-1)' }}>{profile.name || profile.username || 'Authenticated User'}</div>
+              <div className="font-monospace small" style={{ color: theme === 'light' ? '#0284c7' : '#38bdf8' }}>{profile.email || 'Loading account email...'}</div>
+              <div className="text-secondary font-monospace small mt-1">
+                {profile.role || 'ROLE_OWNER'} • MFA: {profile.mfaEnabled ? 'ENABLED' : 'SETUP PENDING'}
+              </div>
             </div>
 
             <form onSubmit={handleSavePassword}>

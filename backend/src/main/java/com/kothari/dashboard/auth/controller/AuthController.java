@@ -163,6 +163,21 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok("Password has been reset successfully. You may now log in with your new credentials.", null));
     }
 
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> getCurrentProfile(
+            @AuthenticationPrincipal User currentUser) {
+        if (currentUser == null) {
+            return ResponseEntity.status(401).body(ApiResponse.error("User is not authenticated. Please log in again."));
+        }
+        java.util.Map<String, Object> profile = new java.util.LinkedHashMap<>();
+        profile.put("id", currentUser.getId());
+        profile.put("username", currentUser.getUsername());
+        profile.put("email", currentUser.getEmail());
+        profile.put("role", currentUser.getRole() != null ? currentUser.getRole().name() : "ROLE_OWNER");
+        profile.put("mfaEnabled", currentUser.isMfaEnabled());
+        return ResponseEntity.ok(ApiResponse.ok(profile));
+    }
+
     private void setRefreshCookie(HttpServletResponse response, String refreshToken) {
         ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, refreshToken)
                 .httpOnly(true)

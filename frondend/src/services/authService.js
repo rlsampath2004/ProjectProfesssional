@@ -156,6 +156,12 @@ export const authService = {
     return response.data;
   },
 
+  // Fetch authenticated user's profile from backend database
+  async getProfile() {
+    const response = await api.get('/api/auth/me');
+    return response.data?.data;
+  },
+
   // Helper state check
   isAuthenticated() {
     const token = getAccessToken();
