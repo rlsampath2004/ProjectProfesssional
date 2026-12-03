@@ -6,6 +6,7 @@ const API_BASE_URL = process.env.REACT_APP_API_URL || (process.env.NODE_ENV === 
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -73,7 +74,9 @@ api.interceptors.request.use(
     const isPublicAuthEndpoint =
       config.url?.includes('/api/auth/login') ||
       config.url?.includes('/api/auth/refresh') ||
-      config.url?.includes('/api/auth/mfa/verify');
+      config.url?.includes('/api/auth/mfa/verify') ||
+      config.url?.includes('/api/auth/forgot-password') ||
+      config.url?.includes('/api/auth/reset-password');
 
     let token = getAccessToken();
     if (!token && tokenProvider && !isPublicAuthEndpoint) {
@@ -141,7 +144,8 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       !originalRequest._retry &&
       !originalRequest.url?.includes('/api/auth/login') &&
-      !originalRequest.url?.includes('/api/auth/refresh')
+      !originalRequest.url?.includes('/api/auth/refresh') &&
+      !originalRequest.url?.includes('/api/auth/mfa/verify')
     ) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
